@@ -9,11 +9,14 @@ description: 用 Dev Matrix 节省主控 Token。先装机接线，再让 Gemini
 
 斜杠命令：
 
+- `/fleetgo`：**日常默认**。低 Token 探仓切片，必要时升级规划，并行编码后做跨厂商验收
 - `/acp-fleet`：完整编排说明
 - `/plan-fleet`：架构规划，锁定契约后再拆任务
 - `/fleet`：日常并行执行
 - `/fleetno`：超低 Token 模式。主控禁止探仓、禁止重编码、禁止高频轮询，第一轮交给 gappne/gappcar 与 ACP Fleet
 - `/rev-fleet`：跨厂商验收与合并结论
+
+没有特别指定时，主控使用 `/fleetgo`。
 
 ## 四档路由
 

@@ -422,7 +422,7 @@ function renderOnboarding() {
     </div>
     <article class="card" style="margin-top:16px">
       <h3>Skill 安装状态</h3>
-      <p class="muted">会安装 /acp-fleet、/fleet、/fleetno、/plan-fleet、/rev-fleet 到 ~/.agents/skills、~/.clavue/skills 以及其他宿主 Skill 目录。</p>
+      <p class="muted">日常默认命令是 /fleetgo。会安装 /acp-fleet、/fleet、/fleetgo、/fleetno、/plan-fleet、/rev-fleet 到 ~/.agents/skills、~/.clavue/skills 以及其他宿主 Skill 目录。</p>
       <div class="table-wrap"><table>
         <thead><tr><th>Skill</th><th>目标目录</th><th>状态</th></tr></thead>
         <tbody>

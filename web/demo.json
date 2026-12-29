@@ -107,6 +107,7 @@
       "targets": [
         { "skill": "acp-fleet", "target": "~/.agents/skills/acp-fleet", "state": "missing" },
         { "skill": "fleet", "target": "~/.clavue/skills/fleet", "state": "missing" },
+        { "skill": "fleetgo", "target": "~/.clavue/skills/fleetgo", "state": "missing" },
         { "skill": "fleetno", "target": "~/.clavue/skills/fleetno", "state": "missing" },
         { "skill": "plan-fleet", "target": "~/.clavue/skills/plan-fleet", "state": "missing" },
         { "skill": "rev-fleet", "target": "~/.clavue/skills/rev-fleet", "state": "missing" },

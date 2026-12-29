@@ -74,8 +74,9 @@ acp-fleet service install
 
 ## 斜杠命令与四档路由
 
-安装 Skill 后，clavue 和其他宿主可以直接使用：
+安装 Skill 后，clavue 和其他宿主可以直接使用。日常默认命令是 **`/fleetgo`**：
 
+- `/fleetgo`：推荐的单一日常入口。先低 Token 探仓切片，范围不清时升级规划，并行编码后做跨厂商验收
 - `/acp-fleet`：完整编排说明
 - `/plan-fleet`：并行规划，锁定接口契约、数据库边界和正交切片
 - `/fleet`：日常并行执行，自动 Verify → Revise
@@ -145,7 +146,7 @@ acp-fleet sync
 ## 接入 AGY
 
 1. `acp-fleet install-skill`  
-   会把 `acp-fleet`、`fleet`、`fleetno`、`plan-fleet`、`rev-fleet` 链接到 `~/.agents/skills`、`~/.clavue/skills`、`~/.gemini/antigravity-cli/skills`、`~/.cursor/skills`、`~/.claude/skills`、`~/.codex/skills`、`~/.grok/skills`
+   会把 `acp-fleet`、`fleet`、`fleetgo`、`fleetno`、`plan-fleet`、`rev-fleet` 链接到 `~/.agents/skills`、`~/.clavue/skills`、`~/.gemini/antigravity-cli/skills`、`~/.cursor/skills`、`~/.claude/skills`、`~/.codex/skills`、`~/.grok/skills`
 2. 注册 MCP：
 
 ```bash

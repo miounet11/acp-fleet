@@ -5,7 +5,7 @@ import { writeInstallState, readInstallState } from "./init.js";
 import { expandHome, skillSourceDir, skillsRootDir } from "./paths.js";
 import { ensureDir } from "./util.js";
 
-export const FLEET_SKILL_NAMES = ["acp-fleet", "fleet", "fleetno", "plan-fleet", "rev-fleet"] as const;
+export const FLEET_SKILL_NAMES = ["acp-fleet", "fleet", "fleetgo", "fleetno", "plan-fleet", "rev-fleet"] as const;
 
 export interface SkillFrontmatter {
   name: string;
