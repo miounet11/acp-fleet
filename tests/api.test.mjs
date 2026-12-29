@@ -68,6 +68,10 @@ test("dashboard API endpoints respond for health, overview, workers, runs, and o
     assert.equal(onboarding.open, "acp-fleet open");
     assert.ok(onboarding.mcp.mcpServers["acp-fleet"]);
 
+    const skill = await fetch(`${base}/api/skill`).then((res) => res.json());
+    assert.ok(skill.targets.some((item) => String(item.target).includes(".clavue")));
+    assert.ok(skill.targets.some((item) => item.skill === "fleet"));
+
     const html = await fetch(`${base}/`).then((res) => res.text());
     assert.match(html, /总览与算力分工矩阵/);
     assert.match(html, /快速开启与多机复用/);

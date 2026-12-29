@@ -1,7 +1,7 @@
 export type WorkerKind = "acp-stdio" | "cli-json" | "mcp-external" | "mcp-research" | "bot-http";
 export type NodeCategory = "CLI" | "MCP" | "Bot";
 export type CostTier = "low" | "medium" | "high";
-export type WorkerTier = "research" | "coding" | "orchestrator";
+export type WorkerTier = "research" | "coding" | "orchestrator" | "main" | "plan" | "review" | "light" | "batch";
 export type NodeResultStatus = "passed" | "needs_revision" | "failed" | "timeout";
 
 export interface WorkerConfig {
@@ -17,6 +17,8 @@ export interface WorkerConfig {
   protocol?: string;
   protocolVersion?: number;
   concurrency: number;
+  maxConcurrency?: number;
+  routeTiers?: string[];
   alwaysApprove?: boolean;
   versionArgs?: string[];
   sessionMeta?: Record<string, unknown>;

@@ -105,9 +105,12 @@
     "mcp": { "mcpServers": { "acp-fleet": { "command": "acp-fleet", "args": ["mcp"] } } },
     "skillStatus": {
       "targets": [
-        { "target": "~/.gemini/antigravity-cli/skills/acp-fleet", "state": "missing" },
-        { "target": "~/.cursor/skills/acp-fleet", "state": "missing" },
-        { "target": "~/.claude/skills/acp-fleet", "state": "missing" }
+        { "skill": "acp-fleet", "target": "~/.agents/skills/acp-fleet", "state": "missing" },
+        { "skill": "fleet", "target": "~/.clavue/skills/fleet", "state": "missing" },
+        { "skill": "plan-fleet", "target": "~/.clavue/skills/plan-fleet", "state": "missing" },
+        { "skill": "rev-fleet", "target": "~/.clavue/skills/rev-fleet", "state": "missing" },
+        { "skill": "acp-fleet", "target": "~/.cursor/skills/acp-fleet", "state": "missing" },
+        { "skill": "acp-fleet", "target": "~/.claude/skills/acp-fleet", "state": "missing" }
       ]
     }
   }

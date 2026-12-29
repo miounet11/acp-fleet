@@ -42,8 +42,12 @@ export function defaultConfigPath(): string {
   return path.join(packageRoot(), "config", "fleet.default.yaml");
 }
 
-export function skillSourceDir(): string {
-  return path.join(packageRoot(), "skills", "acp-fleet");
+export function skillsRootDir(): string {
+  return path.join(packageRoot(), "skills");
+}
+
+export function skillSourceDir(name = "acp-fleet"): string {
+  return path.join(skillsRootDir(), name);
 }
 
 export function webRoot(): string {

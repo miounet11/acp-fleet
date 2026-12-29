@@ -36,6 +36,27 @@ workers:
 
 或在面板「添加新 ACP 资源」。
 
+## 斜杠 Skill
+
+`acp-fleet install-skill` 会安装：
+
+- `acp-fleet`
+- `fleet`
+- `plan-fleet`
+- `rev-fleet`
+
+目标目录：
+
+- `~/.agents/skills`
+- `~/.clavue/skills`
+- `~/.gemini/antigravity-cli/skills`
+- `~/.cursor/skills`
+- `~/.claude/skills`
+- `~/.codex/skills`
+- `~/.grok/skills`
+
+`--target ~/.clavue/skills` 会把上述 4 个 Skill 都装进该目录。
+
 ## 矩阵装机
 
 ```bash

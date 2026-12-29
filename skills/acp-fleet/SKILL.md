@@ -7,6 +7,23 @@ description: 用 Dev Matrix 节省主控 Token。先装机接线，再让 Gemini
 
 主控先读本 Skill，再决定把任务派给哪一层。目标是把高耗 Token 留给高杠杆环节。
 
+斜杠命令：
+
+- `/plan-fleet`：架构规划，锁定契约后再拆任务
+- `/fleet`：日常并行执行
+- `/rev-fleet`：跨厂商验收与合并结论
+
+## 四档路由
+
+| 档位 | Worker | 模型 | 用途 |
+| --- | --- | --- | --- |
+| Main / Plan / Review | `clavue-main` | `clavue-5.6` | 主路径实现、规划、主审 |
+| Light / Batch | `clavue-light` | `clavue-5.6-flash` | 批量小改与轻量任务 |
+| Main | `grok-main` | `grok-4.7` | 主路径实现与复杂重构 |
+| Light / Batch | `grok-light` | `grok-4.7-build-fast` | 快速实现与轻量修补 |
+
+既有节点 `clavue-acp`、`grok-acp`、`grok-cli`、`cursor-agent`、`claude-code`、`codex-cli` 继续可用。
+
 ## 四步黄金流程
 
 1. **主控澄清与切片**
@@ -18,11 +35,14 @@ description: 用 Dev Matrix 节省主控 Token。先装机接线，再让 Gemini
    - `gapphy` / Hydrogen：并行步骤与快速复审
    - 通过 `gemini-app` MCP：`dispatch` / `followup` / `status`
 3. **ACP Fleet 并行编码**
-   - CLI：`clavue-go acp`、`grok agent stdio --always-approve`、`grok -p`、`cursor-agent`、`claude`、`codex`
+   - 日常执行走 `/fleet`
+   - Light：`clavue-light`（`clavue-5.6-flash`）、`grok-light`（`grok-4.7-build-fast`）
+   - Main：`clavue-main`（`clavue-5.6`）、`grok-main`（`grok-4.7`）、`cursor-agent`、`claude`、`codex`
+   - 兼容入口仍可用：`clavue-go acp`、`grok agent stdio --always-approve`、`grok -p`
    - 禁止调用裸 `agent`，它会在 clavue / grok / cursor 之间冲突
    - Fleet 自动 Verify → Revise；主节点失败后按 `fallbackWorkerId` 升级到 Cursor / Claude / Codex
 4. **交叉审查与委托**
-   - 用另一厂商或 Neon/Carbon 做只读 diff 审查
+   - 合并前走 `/rev-fleet`，用另一厂商或 Neon/Carbon 做只读 diff 审查
    - 云端、跨机、浏览器任务交给 `grok-bot`；macOS 桌面任务可走 `muse-bridge`
 
 ## 强制任务切片契约
@@ -41,8 +61,8 @@ baseBranch: main
 concurrency: 2
 tasks:
   - id: auth-api
-    worker: clavue-acp
-    fallbackWorkerId: cursor-agent
+    worker: clavue-main
+    fallbackWorkerId: grok-main
     writeScope: ["src/auth/**", "tests/auth/**"]
     verify: ["npm test -- auth"]
     prompt: 按已批准接口实现登录与会话刷新

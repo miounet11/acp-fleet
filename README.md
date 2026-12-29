@@ -72,6 +72,24 @@ acp-fleet service install
 
 要求：Node.js 20+、Git。macOS 与 Linux 均可。
 
+## 斜杠命令与四档路由
+
+安装 Skill 后，clavue 和其他宿主可以直接使用：
+
+- `/plan-fleet`：并行规划，锁定接口契约、数据库边界和正交切片
+- `/fleet`：日常并行执行，自动 Verify → Revise
+- `/rev-fleet`：跨厂商验收，给出红灯问题与合并结论
+- `/acp-fleet`：完整编排说明
+
+| 档位 | Worker | 模型 | 用途 |
+| --- | --- | --- | --- |
+| Main / Plan / Review | `clavue-main` | `clavue-5.6` | 主路径实现、规划、主审 |
+| Light / Batch | `clavue-light` | `clavue-5.6-flash` | 批量小改，更高并发 |
+| Main | `grok-main` | `grok-4.7` | 主路径实现与复杂重构 |
+| Light / Batch | `grok-light` | `grok-4.7-build-fast` | 快速实现与轻量修补 |
+
+既有 worker ID 保持兼容：`clavue-acp`、`grok-acp`、`grok-cli`、`cursor-agent`、`claude-code`、`codex-cli`、`gappne-mcp`、`gappcar-mcp`、`gapphy-mcp`、`grok-bot`、`muse-bridge`。
+
 ## 架构
 
 v3 把 ACP Fleet 做成一键多机 **Dev Matrix**：先装机接线，再按 Neon / Carbon / Hydrogen 与异构 CLI/Bot 节点编排。
@@ -121,12 +139,12 @@ acp-fleet sync
 3. `acp-fleet probe` 确认路径与版本
 4. 无需改 Skill；路由矩阵从注册表读取
 
-默认一等节点：`clavue-acp`、`grok-acp`、`grok-cli`、`cursor-agent`、`claude-code`、`codex-cli`。默认关闭模板：`opencode`、`custom-acp`、`grok-bot`、`muse-bridge`、`custom-bot`。
+默认一等节点：`clavue-acp`、`grok-acp`、`grok-cli`、`cursor-agent`、`claude-code`、`codex-cli`，以及四档预设 `clavue-main`、`clavue-light`、`grok-main`、`grok-light`。默认关闭模板：`opencode`、`custom-acp`、`grok-bot`、`muse-bridge`、`custom-bot`。
 
 ## 接入 AGY
 
 1. `acp-fleet install-skill`  
-   会链接到 `~/.gemini/antigravity-cli/skills`、`~/.cursor/skills`、`~/.claude/skills`
+   会把 `acp-fleet`、`fleet`、`plan-fleet`、`rev-fleet` 链接到 `~/.agents/skills`、`~/.clavue/skills`、`~/.gemini/antigravity-cli/skills`、`~/.cursor/skills`、`~/.claude/skills`、`~/.codex/skills`、`~/.grok/skills`
 2. 注册 MCP：
 
 ```bash

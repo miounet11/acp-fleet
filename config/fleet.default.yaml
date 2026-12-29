@@ -27,6 +27,10 @@ routing:
     - cursor-agent
     - claude-code
     - codex-cli
+    - clavue-main
+    - clavue-light
+    - grok-main
+    - grok-light
   orchestrator: agy
 
 research:
@@ -87,6 +91,96 @@ orchestrator:
   notes: 仅保留最高杠杆环节。避免在普通重体力编码或批量迭代时拉起高耗 AGY 原生多 worker。
 
 workers:
+  clavue-main:
+    id: clavue-main
+    name: Clavue Main
+    enabled: true
+    kind: acp-stdio
+    category: CLI
+    tier: main
+    routeTiers: [main, plan, review]
+    costTier: medium
+    command: clavue-go
+    args: [acp, --model, clavue-5.6]
+    model: clavue-5.6
+    protocol: jsonrpc-2.0
+    protocolVersion: 1
+    concurrency: 2
+    maxConcurrency: 3
+    alwaysApprove: true
+    versionArgs: [--version]
+    fallbackWorkerId: grok-main
+    capabilities: [code, refactor, test, plan, review, parallel, acp]
+    notes: 主路径 / 规划 / 主审。clavue-go 使用模型 clavue-5.6。
+
+  clavue-light:
+    id: clavue-light
+    name: Clavue Light
+    enabled: true
+    kind: acp-stdio
+    category: CLI
+    tier: light
+    routeTiers: [light, batch]
+    costTier: low
+    command: clavue-go
+    args: [acp, --model, clavue-5.6-flash]
+    model: clavue-5.6-flash
+    protocol: jsonrpc-2.0
+    protocolVersion: 1
+    concurrency: 4
+    maxConcurrency: 6
+    alwaysApprove: true
+    versionArgs: [--version]
+    fallbackWorkerId: grok-light
+    capabilities: [code, test, batch, parallel, acp]
+    notes: 轻量与批量任务。clavue-go 使用模型 clavue-5.6-flash。
+
+  grok-main:
+    id: grok-main
+    name: Grok Main
+    enabled: true
+    kind: cli-json
+    category: CLI
+    tier: main
+    routeTiers: [main]
+    costTier: medium
+    command: grok
+    args: [-p, --model, grok-4.7, --always-approve, --output-format, json, -w]
+    model: grok-4.7
+    promptMode: flag
+    promptFlag: -p
+    worktreeFlag: -w
+    fleetManagesWorktree: true
+    concurrency: 2
+    maxConcurrency: 3
+    versionArgs: [--version]
+    fallbackWorkerId: cursor-agent
+    capabilities: [code, refactor, test, worktree, json]
+    notes: 主路径 Grok。等价于 grok --model grok-4.7 --always-approve --output-format json -w。
+
+  grok-light:
+    id: grok-light
+    name: Grok Light
+    enabled: true
+    kind: cli-json
+    category: CLI
+    tier: light
+    routeTiers: [light, batch]
+    costTier: low
+    command: grok
+    args: [-p, --model, grok-4.7-build-fast, --always-approve, --output-format, json, -w]
+    model: grok-4.7-build-fast
+    promptMode: flag
+    promptFlag: -p
+    worktreeFlag: -w
+    fleetManagesWorktree: true
+    concurrency: 4
+    maxConcurrency: 6
+    versionArgs: [--version]
+    fallbackWorkerId: clavue-light
+    capabilities: [code, test, batch, worktree, json]
+    notes: 轻量 Grok。等价于 grok --model grok-4.7-build-fast --always-approve --output-format json -w。
+
   clavue-acp:
     id: clavue-acp
     name: Clavue ACP
