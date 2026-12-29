@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { maybeAutoOpenDashboard } from "./auto-open.js";
 import { loadFleetConfig } from "./config.js";
 import { fleetPaths } from "./paths.js";
 import { ensureDir, runCommand, which } from "./util.js";
@@ -9,10 +10,12 @@ function cliPath(): string {
   return which("acp-fleet") ?? process.argv[1] ?? "acp-fleet";
 }
 
-function launchdPlist(host: string, port: number): string {
+export function launchdPlist(host: string, port: number): string {
   const bin = cliPath();
   const program = bin.endsWith(".js") ? process.execPath : bin;
-  const args = bin.endsWith(".js") ? [bin, "ui", "--host", host, "--port", String(port)] : ["ui", "--host", host, "--port", String(port)];
+  const args = bin.endsWith(".js")
+    ? [bin, "ui", "--host", host, "--port", String(port), "--no-open"]
+    : ["ui", "--host", host, "--port", String(port), "--no-open"];
   const argXml = args.map((item) => `    <string>${item}</string>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -38,11 +41,11 @@ ${argXml}
 `;
 }
 
-function systemdUnit(host: string, port: number): string {
+export function systemdUnit(host: string, port: number): string {
   const bin = cliPath();
   const exec = bin.endsWith(".js")
-    ? `${process.execPath} ${bin} ui --host ${host} --port ${port}`
-    : `${bin} ui --host ${host} --port ${port}`;
+    ? `${process.execPath} ${bin} ui --host ${host} --port ${port} --no-open`
+    : `${bin} ui --host ${host} --port ${port} --no-open`;
   return `[Unit]
 Description=ACP Fleet management dashboard
 After=network.target
@@ -59,10 +62,11 @@ WantedBy=default.target
 `;
 }
 
-export async function serviceInstall() {
+export async function serviceInstall(options: { noOpen?: boolean } = {}) {
   const config = loadFleetConfig();
   ensureDir(fleetPaths().logsDir);
   ensureDir(fleetPaths().serviceDir);
+  let result: Record<string, unknown>;
   if (process.platform === "darwin") {
     const plistPath = path.join(os.homedir(), "Library", "LaunchAgents", "com.acp-fleet.ui.plist");
     ensureDir(path.dirname(plistPath));
@@ -70,21 +74,24 @@ export async function serviceInstall() {
     fs.writeFileSync(path.join(fleetPaths().serviceDir, "com.acp-fleet.ui.plist"), launchdPlist(config.ui.host, config.ui.port));
     await runCommand("launchctl", ["unload", plistPath], { timeoutMs: 8000 });
     const loaded = await runCommand("launchctl", ["load", plistPath], { timeoutMs: 8000 });
-    return { platform: "darwin", unit: plistPath, loaded: loaded.exitCode === 0, detail: loaded.stderr || loaded.stdout };
+    result = { platform: "darwin", unit: plistPath, loaded: loaded.exitCode === 0, detail: loaded.stderr || loaded.stdout };
+  } else {
+    const unitDir = path.join(os.homedir(), ".config", "systemd", "user");
+    const unitPath = path.join(unitDir, "acp-fleet-ui.service");
+    ensureDir(unitDir);
+    fs.writeFileSync(unitPath, systemdUnit(config.ui.host, config.ui.port), "utf8");
+    fs.writeFileSync(path.join(fleetPaths().serviceDir, "acp-fleet-ui.service"), systemdUnit(config.ui.host, config.ui.port));
+    await runCommand("systemctl", ["--user", "daemon-reload"], { timeoutMs: 8000 });
+    const enabled = await runCommand("systemctl", ["--user", "enable", "--now", "acp-fleet-ui.service"], { timeoutMs: 8000 });
+    result = {
+      platform: "linux",
+      unit: unitPath,
+      loaded: enabled.exitCode === 0,
+      detail: enabled.stderr || enabled.stdout || "unit written",
+    };
   }
-  const unitDir = path.join(os.homedir(), ".config", "systemd", "user");
-  const unitPath = path.join(unitDir, "acp-fleet-ui.service");
-  ensureDir(unitDir);
-  fs.writeFileSync(unitPath, systemdUnit(config.ui.host, config.ui.port), "utf8");
-  fs.writeFileSync(path.join(fleetPaths().serviceDir, "acp-fleet-ui.service"), systemdUnit(config.ui.host, config.ui.port));
-  await runCommand("systemctl", ["--user", "daemon-reload"], { timeoutMs: 8000 });
-  const enabled = await runCommand("systemctl", ["--user", "enable", "--now", "acp-fleet-ui.service"], { timeoutMs: 8000 });
-  return {
-    platform: "linux",
-    unit: unitPath,
-    loaded: enabled.exitCode === 0,
-    detail: enabled.stderr || enabled.stdout || "unit written",
-  };
+  const opened = await maybeAutoOpenDashboard({ noOpen: options.noOpen, waitMs: 5000 });
+  return { ...result, opened: opened.opened, openUrl: opened.url ?? null };
 }
 
 export async function serviceStatus() {

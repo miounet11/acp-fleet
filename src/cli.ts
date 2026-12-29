@@ -13,6 +13,7 @@ import { listRuns, loadRun, readTaskLogs } from "./runs.js";
 import { serviceInstall, serviceStatus, serviceUninstall } from "./service.js";
 import { installSkill, skillStatus } from "./skill.js";
 import { syncFleet } from "./sync.js";
+import { maybeAutoOpenDashboard } from "./auto-open.js";
 import { domainInstall, domainStatus, domainUninstall, openBrowser, resolveOpenUrl } from "./domain.js";
 import { startProxy } from "./proxy.js";
 import { startUi } from "./ui/server.js";
@@ -72,11 +73,11 @@ function help(): string {
   acp-fleet collect <runId> [--merge] [--json]
   acp-fleet cleanup [--run id] [--all-finished]
   acp-fleet mcp [--print-config]
-  acp-fleet ui [--port 4310] [--host 127.0.0.1]
+  acp-fleet ui [--port 4310] [--host 127.0.0.1] [--no-open]
   acp-fleet open
   acp-fleet proxy [--host 127.0.0.1] [--port 80] [--hostname clavue]
   acp-fleet domain install|status|uninstall [--hostname clavue] [--dry-run]
-  acp-fleet service install|status|uninstall
+  acp-fleet service install|status|uninstall [--no-open]
   acp-fleet install-skill [--target DIR] [--copy]
   acp-fleet sync
   acp-fleet workers [--json]
@@ -225,6 +226,11 @@ async function main(): Promise<void> {
     if (started.shifted) {
       print(`端口 ${started.requestedPort} 已被占用，已自动改用 ${started.port}`);
     }
+    await maybeAutoOpenDashboard({
+      noOpen: Boolean(args.flags["no-open"]),
+      requireTty: true,
+      waitMs: 1500,
+    });
     return;
   }
 
@@ -280,7 +286,7 @@ async function main(): Promise<void> {
 
   if (command === "service") {
     const action = args._[1] ?? "status";
-    if (action === "install") print(await serviceInstall(), true);
+    if (action === "install") print(await serviceInstall({ noOpen: Boolean(args.flags["no-open"]) }), true);
     else if (action === "uninstall") print(await serviceUninstall(), true);
     else print(await serviceStatus(), true);
     return;

@@ -10,7 +10,7 @@
 curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash
 ```
 
-默认一键安装会同时安装并启动后台服务，面板地址是 `http://127.0.0.1:4310`，重启后也会自动拉起。若 `4310` 已被占用，`acp-fleet ui` 会自动改用 `4311..4399` 的空闲端口。安装本地域名后，可以直接打开 **http://clavue**，不必记端口：
+默认一键安装会同时安装并启动后台服务，并在桌面环境自动打开管理面板。面板地址是 `http://127.0.0.1:4310`，重启后也会自动拉起。若 `4310` 已被占用，`acp-fleet ui` 会自动改用 `4311..4399` 的空闲端口。安装本地域名后，可以直接打开 **http://clavue**，不必记端口：
 
 ```bash
 sudo acp-fleet domain install
@@ -28,7 +28,10 @@ curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bo
 curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --start-ui
 curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --setup-all
 curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --with-domain
+curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --no-open
 ```
+
+`acp-fleet ui` 和 `acp-fleet service install` 在桌面会话里会等面板就绪后自动打开浏览器。加上 `--no-open`，或设置 `ACP_FLEET_NO_OPEN=1`，即可关闭自动打开。CI、SSH 和无图形界面的环境不会弹窗。
 
 `--service` 仍可用，效果与默认行为相同。容器或没有 `launchctl` / `systemctl --user` 的环境里，bootstrap 会给出警告并继续完成安装，此时请手动运行 `acp-fleet ui`。
 
@@ -145,11 +148,11 @@ acp-fleet logs <runId>
 acp-fleet collect <runId> [--merge]
 acp-fleet cleanup [--run <runId>]
 acp-fleet mcp
-acp-fleet ui [--port 4310] [--host 127.0.0.1]
+acp-fleet ui [--port 4310] [--host 127.0.0.1] [--no-open]
 acp-fleet open
 acp-fleet proxy [--host 127.0.0.1] [--port 80] [--hostname clavue]
 acp-fleet domain install|status|uninstall [--hostname clavue] [--dry-run]
-acp-fleet service install|status|uninstall
+acp-fleet service install|status|uninstall [--no-open]
 acp-fleet install-skill [--target DIR]
 acp-fleet sync
 ```

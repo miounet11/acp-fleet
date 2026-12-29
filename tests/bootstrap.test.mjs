@@ -20,7 +20,10 @@ test("bootstrap enables the background service by default and supports --no-serv
   });
   assert.match(help, /--no-service/);
   assert.match(help, /--with-domain/);
+  assert.match(help, /--no-open/);
   assert.match(help, /默认就会安装并启用后台面板服务/);
+  assert.match(script, /acp-fleet service install --no-open|install_args\+=\(--no-open\)/);
+  assert.match(script, /acp-fleet ui --no-open/);
   assert.match(script, /sudo acp-fleet domain install  # 开启 http:\/\/clavue 免端口直达/);
   assert.match(script, /WANT_WITH_DOMAIN/);
 });

@@ -5,6 +5,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --no-service
 #   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --start-ui
 #   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --with-domain
+#   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --no-open
 set -euo pipefail
 
 REPO_URL="${ACP_FLEET_REPO_URL:-https://github.com/miounet11/acp-fleet.git}"
@@ -14,6 +15,7 @@ RUN_SERVICE=1
 WANT_START_UI=0
 WANT_SETUP_ALL=0
 WANT_WITH_DOMAIN=0
+WANT_NO_OPEN=0
 
 info() { printf '==> %s\n' "$*"; }
 warn() { printf '警告: %s\n' "$*" >&2; }
@@ -33,11 +35,13 @@ ACP Fleet bootstrap
   ./scripts/bootstrap.sh --start-ui
   ./scripts/bootstrap.sh --setup-all
   ./scripts/bootstrap.sh --with-domain
+  ./scripts/bootstrap.sh --no-open
   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash
   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --no-service
   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --start-ui
   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --setup-all
   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --with-domain
+  curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --no-open
 
 选项:
   --service     兼容旧参数；默认就会安装并启用后台面板服务
@@ -45,6 +49,7 @@ ACP Fleet bootstrap
   --start-ui    安装完成后前台启动 acp-fleet ui（此时跳过后台服务，避免端口冲突）
   --setup-all   安装完成后执行 acp-fleet setup --all
   --with-domain 安装完成后启用 http://clavue 免端口直达（需要 root 时会提示 sudo）
+  --no-open     安装或启动后不自动打开浏览器
   -h, --help    显示帮助
 
 环境变量:
@@ -61,8 +66,9 @@ parse_args() {
       --start-ui) WANT_START_UI=1 ;;
       --setup-all) WANT_SETUP_ALL=1 ;;
       --with-domain) WANT_WITH_DOMAIN=1 ;;
+      --no-open) WANT_NO_OPEN=1 ;;
       -h|--help) usage; exit 0 ;;
-      *) fail "未知参数: $1（可用 --service / --no-service / --start-ui / --setup-all / --with-domain / --help）" ;;
+      *) fail "未知参数: $1（可用 --service / --no-service / --start-ui / --setup-all / --with-domain / --no-open / --help）" ;;
     esac
     shift
   done
@@ -161,7 +167,11 @@ install_background_service() {
     return 0
   fi
   info "安装并启动后台面板服务"
-  if ! acp-fleet service install; then
+  local install_args=(service install)
+  if [[ "$WANT_NO_OPEN" -eq 1 ]]; then
+    install_args+=(--no-open)
+  fi
+  if ! acp-fleet "${install_args[@]}"; then
     warn "后台服务安装失败。安装已完成，请改用: acp-fleet ui"
     return 0
   fi
@@ -268,7 +278,11 @@ EOF
 
   if [[ "$WANT_START_UI" -eq 1 ]]; then
     info "启动管理面板"
-    acp-fleet ui
+    if [[ "$WANT_NO_OPEN" -eq 1 ]]; then
+      acp-fleet ui --no-open
+    else
+      acp-fleet ui
+    fi
   fi
 }
 
