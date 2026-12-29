@@ -11,6 +11,7 @@ INSTALL_DIR="${ACP_FLEET_DIR:-$HOME/src/acp-fleet}"
 ROOT=""
 WANT_SERVICE=0
 WANT_START_UI=0
+WANT_SETUP_ALL=0
 
 info() { printf '==> %s\n' "$*"; }
 fail() { printf '错误: %s\n' "$*" >&2; exit 1; }
@@ -27,13 +28,16 @@ ACP Fleet bootstrap
   ./scripts/bootstrap.sh
   ./scripts/bootstrap.sh --service
   ./scripts/bootstrap.sh --start-ui
+  ./scripts/bootstrap.sh --setup-all
   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash
   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --service
   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --start-ui
+  curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --setup-all
 
 选项:
   --service    安装并启用后台面板服务（launchd / systemd --user）
   --start-ui   安装完成后立即启动 acp-fleet ui
+  --setup-all  安装完成后执行 acp-fleet setup --all
   -h, --help   显示帮助
 
 环境变量:
@@ -47,8 +51,9 @@ parse_args() {
     case "$1" in
       --service) WANT_SERVICE=1 ;;
       --start-ui) WANT_START_UI=1 ;;
+      --setup-all) WANT_SETUP_ALL=1 ;;
       -h|--help) usage; exit 0 ;;
-      *) fail "未知参数: $1（可用 --service / --start-ui / --help）" ;;
+      *) fail "未知参数: $1（可用 --service / --start-ui / --setup-all / --help）" ;;
     esac
     shift
   done
@@ -166,6 +171,11 @@ main() {
   info "安装全局 Skill"
   acp-fleet install-skill
 
+  if [[ "$WANT_SETUP_ALL" -eq 1 ]]; then
+    info "执行矩阵装机 acp-fleet setup --all"
+    acp-fleet setup --all
+  fi
+
   chmod +x "$ROOT/scripts/bootstrap.sh" "$ROOT/dist/cli.js" || true
 
   if [[ "$WANT_SERVICE" -eq 1 ]]; then
@@ -187,6 +197,10 @@ ACP Fleet 已就绪。
 
 其他机器一键安装（无需密码）:
   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash
+
+矩阵装机与 6 宿主 MCP 接线:
+  acp-fleet setup --all
+  acp-fleet setup --all --dry-run
 
 本机路径或并发差异只改:
   ~/.acp-fleet/fleet.local.yaml

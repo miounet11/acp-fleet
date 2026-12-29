@@ -34,7 +34,15 @@
         { "id": "clavue-acp", "status": "ready", "resolvedPath": "/usr/local/bin/clavue-go", "version": "clavue-go 1.0.0" },
         { "id": "grok-acp", "status": "ready", "resolvedPath": "/home/demo/.grok/bin/grok", "version": "grok 0.2.x" },
         { "id": "grok-cli", "status": "ready", "resolvedPath": "/home/demo/.grok/bin/grok", "version": "grok 0.2.x" }
-      ]
+      ],
+      "matrix": [
+        { "id": "clavue-go", "name": "clavue-go", "status": "ready", "resolvedPath": "/home/demo/.clavue/bin/clavue-go", "warnings": [] },
+        { "id": "codex", "name": "codex", "status": "ready", "resolvedPath": "/home/demo/.npm-global/bin/codex", "warnings": ["发现多个 codex 二进制"] }
+      ],
+      "hosts": [
+        { "id": "cursor", "name": "Cursor", "configPath": "~/.cursor/mcp.json", "acpFleet": true, "geminiApp": true }
+      ],
+      "warnings": ["发现多个 codex 二进制"]
     },
     "metrics": { "runs": 3, "running": 1, "succeeded": 2, "failed": 0, "tasks": 5, "activeWorkers": 1, "scopeViolations": 0 },
     "recentRuns": [

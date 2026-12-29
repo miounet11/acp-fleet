@@ -1,7 +1,10 @@
+import fs from "node:fs";
 import os from "node:os";
+import { detectAgentAliasCollisions, inspectBinary, isExternalVolumePath } from "./binaries.js";
 import { loadFleetConfig } from "./config.js";
-import type { FleetConfig, MachineProbe, ProbeResult, WorkerConfig } from "./types.js";
-import { nowIso, runCommand, which } from "./util.js";
+import { inspectHosts } from "./hosts.js";
+import type { FleetConfig, MachineProbe, MatrixToolStatus, ProbeResult, WorkerConfig } from "./types.js";
+import { nowIso, runCommand } from "./util.js";
 
 type ProbeExtra = Partial<ProbeResult> & { template?: boolean };
 
@@ -13,7 +16,12 @@ async function probeBinary(
   timeoutMs: number,
   extra: ProbeExtra = {},
 ): Promise<ProbeResult> {
-  const resolvedPath = which(command);
+  const inspected = command ? await inspectBinary(command, { probeVersion: false }) : null;
+  const resolvedPath = inspected?.preferred ?? null;
+  const warnings = [...(inspected?.warnings ?? [])];
+  if (resolvedPath && isExternalVolumePath(resolvedPath)) {
+    warnings.push(`${command} 解析到外部卷路径: ${resolvedPath}`);
+  }
   if (!command) {
     return {
       id,
@@ -28,6 +36,7 @@ async function probeBinary(
       concurrency: extra.concurrency ?? 0,
       costTier: extra.costTier ?? "medium",
       capabilities: extra.capabilities ?? [],
+      warnings,
     };
   }
   if (!resolvedPath) {
@@ -44,6 +53,7 @@ async function probeBinary(
       concurrency: extra.concurrency ?? 0,
       costTier: extra.costTier ?? "medium",
       capabilities: extra.capabilities ?? [],
+      warnings,
     };
   }
   const result = await runCommand(resolvedPath, versionArgs, { timeoutMs });
@@ -51,6 +61,8 @@ async function probeBinary(
   const ok = !result.timedOut && (result.exitCode === 0 || Boolean(versionText));
   let status: ProbeResult["status"] = ok ? "ready" : "error";
   if (extra.enabled === false) status = extra.template ? "template" : "disabled";
+  const detailParts = [ok ? "ready" : result.timedOut ? "version probe timed out" : result.stderr.trim() || "probe failed"];
+  if (warnings.length) detailParts.push(warnings.join(" | "));
   return {
     id,
     name,
@@ -60,10 +72,11 @@ async function probeBinary(
     resolvedPath,
     version: versionText || null,
     status: extra.enabled === false ? status : ok ? "ready" : "error",
-    detail: ok ? "ready" : result.timedOut ? "version probe timed out" : result.stderr.trim() || "probe failed",
+    detail: detailParts.join(" · "),
     concurrency: extra.concurrency ?? 1,
     costTier: extra.costTier ?? "medium",
     capabilities: extra.capabilities ?? [],
+    warnings,
   };
 }
 
@@ -75,6 +88,76 @@ function workerExtra(worker: WorkerConfig): ProbeExtra {
     concurrency: worker.concurrency,
     costTier: worker.costTier,
     capabilities: worker.capabilities,
+  };
+}
+
+async function probeMatrixTool(
+  id: string,
+  name: string,
+  command: string,
+  options: { optional?: boolean; macOnly?: boolean } = {},
+): Promise<MatrixToolStatus> {
+  if (options.macOnly && process.platform !== "darwin") {
+    return {
+      id,
+      name,
+      command,
+      resolvedPath: null,
+      version: null,
+      status: "skipped",
+      detail: "仅 macOS 可用",
+      warnings: [],
+    };
+  }
+  if (id === "muse") {
+    const app = "/Applications/Muse.app";
+    const present = fs.existsSync(app);
+    return {
+      id,
+      name,
+      command: app,
+      resolvedPath: present ? app : null,
+      version: null,
+      status: present ? "ready" : options.optional ? "template" : "missing",
+      detail: present ? "检测到 Muse.app" : "未安装 Muse.app，可通过 Grok Bot / 桌面桥接模板接入",
+      warnings: [],
+    };
+  }
+  if (id === "grok-bot") {
+    const url = process.env.GROK_BOT_WEBHOOK || "";
+    return {
+      id,
+      name,
+      command: "bot-http",
+      resolvedPath: url || null,
+      version: null,
+      status: url ? "ready" : "template",
+      detail: url ? `Grok Bot webhook ${url}` : "待配置 GROK_BOT_WEBHOOK 或 fleet.local.yaml 中的 grok-bot.url",
+      warnings: [],
+    };
+  }
+  const inspected = await inspectBinary(command, { probeVersion: true });
+  if (!inspected.preferred) {
+    return {
+      id,
+      name,
+      command,
+      resolvedPath: null,
+      version: null,
+      status: options.optional ? "template" : "missing",
+      detail: `未找到 ${command}`,
+      warnings: inspected.warnings,
+    };
+  }
+  return {
+    id,
+    name,
+    command,
+    resolvedPath: inspected.preferred,
+    version: inspected.hits.find((item) => item.path === inspected.preferred)?.version ?? null,
+    status: "ready",
+    detail: inspected.warnings[0] ?? "ready",
+    warnings: inspected.warnings,
   };
 }
 
@@ -162,6 +245,25 @@ export async function probeMachine(config: FleetConfig = loadFleetConfig()): Pro
     costTier: item.costTier,
     capabilities: item.capabilities,
   }));
+
+  const matrix = await Promise.all([
+    probeMatrixTool("clavue-go", "clavue-go", "clavue-go"),
+    probeMatrixTool("geminidock", "geminidock", "geminidock", { macOnly: true, optional: true }),
+    probeMatrixTool("grok", "grok", "grok"),
+    probeMatrixTool("cursor-agent", "cursor-agent", "cursor-agent"),
+    probeMatrixTool("claude", "claude", "claude"),
+    probeMatrixTool("codex", "codex", "codex"),
+    probeMatrixTool("grok-bot", "Grok Bot", "bot-http", { optional: true }),
+    probeMatrixTool("muse", "Muse", "muse", { optional: true, macOnly: true }),
+  ]);
+  const hosts = inspectHosts();
+  const warnings = [
+    ...(await detectAgentAliasCollisions()),
+    ...matrix.flatMap((item) => item.warnings),
+    ...workers.flatMap((item) => item.warnings ?? []),
+  ];
+  const uniqueWarnings = [...new Set(warnings)];
+
   return {
     hostname: os.hostname(),
     platform: process.platform,
@@ -170,6 +272,9 @@ export async function probeMachine(config: FleetConfig = loadFleetConfig()): Pro
     git,
     workers,
     research,
+    matrix,
+    hosts,
+    warnings: uniqueWarnings,
     probedAt: nowIso(),
   };
 }
@@ -179,8 +284,15 @@ export function formatProbe(probe: MachineProbe): string {
     `ACP Fleet probe  ${probe.hostname}  ${probe.platform}/${probe.arch}  node ${probe.node}`,
     `git: ${probe.git.status}  ${probe.git.resolvedPath ?? "-"}  ${probe.git.version ?? ""}`,
     "",
-    "Workers:",
+    "Matrix:",
   ];
+  for (const item of probe.matrix ?? []) {
+    lines.push(
+      `  [${item.status.padEnd(9)}] ${item.id.padEnd(14)} ${item.resolvedPath ?? item.command}  ${item.version ?? ""}`.trimEnd(),
+    );
+    for (const warning of item.warnings) lines.push(`    ! ${warning}`);
+  }
+  lines.push("", "Workers:");
   for (const worker of probe.workers) {
     lines.push(
       `  [${worker.status.padEnd(9)}] ${worker.id.padEnd(14)} ${worker.resolvedPath ?? worker.command}  ${worker.version ?? ""}`.trimEnd(),
@@ -189,6 +301,16 @@ export function formatProbe(probe: MachineProbe): string {
   lines.push("", "Research tier:");
   for (const item of probe.research) {
     lines.push(`  [${item.status.padEnd(9)}] ${item.id.padEnd(14)} ${item.detail}`);
+  }
+  lines.push("", "MCP hosts:");
+  for (const host of probe.hosts ?? []) {
+    lines.push(
+      `  ${host.name.padEnd(12)} acp-fleet=${host.acpFleet ? "yes" : "no "}  gemini-app=${host.geminiApp ? "yes" : "no "}  ${host.configPath}`,
+    );
+  }
+  if ((probe.warnings ?? []).length) {
+    lines.push("", "Warnings:");
+    for (const warning of probe.warnings) lines.push(`  ! ${warning}`);
   }
   return lines.join("\n");
 }

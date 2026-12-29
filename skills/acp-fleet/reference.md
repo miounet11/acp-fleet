@@ -28,6 +28,22 @@ workers:
 
 或在面板「添加新 ACP 资源」。
 
+## 矩阵装机
+
+```bash
+acp-fleet setup --all --dry-run
+acp-fleet setup --with mcp-hosts
+```
+
+6 个宿主配置：
+
+- Antigravity `~/.gemini/config/mcp_config.json`
+- Cursor `~/.cursor/mcp.json`
+- Claude Code `~/.claude.json`
+- Codex `~/.codex/config.toml`
+- Clavue `~/.clavue/mcp.json`
+- Grok `~/.grok/config.toml`
+
 ## MCP 工具
 
 - `fleet_probe`

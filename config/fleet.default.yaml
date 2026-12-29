@@ -1,4 +1,4 @@
-version: 2
+version: 3
 homeHint: ~/.acp-fleet
 
 concurrency:
@@ -19,10 +19,14 @@ routing:
   research:
     - gappne
     - gappcar
+    - gapphy
   coding:
     - clavue-acp
     - grok-acp
     - grok-cli
+    - cursor-agent
+    - claude-code
+    - codex-cli
   orchestrator: agy
 
 research:
@@ -38,7 +42,7 @@ research:
     costTier: low
     capabilities: [research, architecture, adversarial-review, web]
     enabled: true
-    notes: 深度调研、架构设计、方案对抗评审。通过 gemini-app MCP 的 dispatch / followup / status 调用，不消耗 AGY 额度。
+    notes: GeminiDock Neon。深度调研、架构设计、方案对抗评审。通过 gemini-app MCP 的 dispatch / followup / status 调用。
   gappcar:
     id: gappcar
     name: Carbon
@@ -51,7 +55,20 @@ research:
     costTier: low
     capabilities: [research, architecture, adversarial-review, critique]
     enabled: true
-    notes: 与 Neon 并行跑长上下文调研、UI/交互复审与双模型对抗定稿。
+    notes: GeminiDock Carbon。长上下文调研、UI/交互复审与双模型对抗定稿。
+  gapphy:
+    id: gapphy
+    name: Hydrogen
+    title: gapphy / Hydrogen
+    tier: research
+    kind: mcp-research
+    mcp: gemini-app
+    model: hydrogen
+    tools: [dispatch, followup, status]
+    costTier: low
+    capabilities: [research, review, parallel]
+    enabled: true
+    notes: GeminiDock Hydrogen。并行执行指定步骤、快速复审与补位调研。
 
 orchestrator:
   id: agy
@@ -75,6 +92,7 @@ workers:
     name: Clavue ACP
     enabled: true
     kind: acp-stdio
+    category: CLI
     tier: coding
     costTier: medium
     command: clavue-go
@@ -84,14 +102,16 @@ workers:
     concurrency: 2
     alwaysApprove: true
     versionArgs: [--version]
+    fallbackWorkerId: cursor-agent
     capabilities: [code, refactor, test, parallel, acp]
-    notes: clavue-go acp，JSON-RPC 2.0 ACP over stdio。适合多线程并行编码。
+    notes: 始终调用 clavue-go acp，不要使用裸 agent 别名。
 
   grok-acp:
     id: grok-acp
     name: Grok ACP
     enabled: true
     kind: acp-stdio
+    category: CLI
     tier: coding
     costTier: medium
     command: grok
@@ -101,6 +121,7 @@ workers:
     concurrency: 2
     alwaysApprove: true
     versionArgs: [--version]
+    fallbackWorkerId: grok-cli
     sessionMeta:
       yoloMode: true
     capabilities: [code, refactor, test, parallel, acp]
@@ -111,24 +132,45 @@ workers:
     name: Grok CLI
     enabled: true
     kind: cli-json
+    category: CLI
     tier: coding
     costTier: medium
     command: grok
-    args: [-p, --always-approve, --output-format, json]
+    args: [-p, --always-approve, --output-format, json, -w]
     promptMode: flag
     promptFlag: -p
     worktreeFlag: -w
     fleetManagesWorktree: true
     concurrency: 2
     versionArgs: [--version]
+    fallbackWorkerId: cursor-agent
     capabilities: [code, refactor, test, worktree, json]
-    notes: 无头 JSON 输出。Fleet 已创建隔离 worktree 时不再叠加 -w，避免嵌套 worktree。
+    notes: 无头 JSON 输出。默认参数含 -w；Fleet 已创建隔离 worktree 时会去掉 -w，避免嵌套 worktree。
+
+  cursor-agent:
+    id: cursor-agent
+    name: Cursor Agent
+    enabled: true
+    kind: cli-json
+    category: CLI
+    tier: coding
+    costTier: medium
+    command: cursor-agent
+    args: [-p, --force, --trust, --output-format, json]
+    promptMode: trailing
+    fleetManagesWorktree: true
+    concurrency: 1
+    versionArgs: [--version]
+    fallbackWorkerId: claude-code
+    capabilities: [code, refactor, test, json]
+    notes: 始终显式调用 cursor-agent，禁止使用裸 agent，避免与 clavue / grok 冲突。
 
   claude-code:
     id: claude-code
     name: Claude Code
-    enabled: false
+    enabled: true
     kind: cli-json
+    category: CLI
     tier: coding
     costTier: high
     command: claude
@@ -138,15 +180,16 @@ workers:
     fleetManagesWorktree: true
     concurrency: 1
     versionArgs: [--version]
+    fallbackWorkerId: codex-cli
     capabilities: [code, refactor, test]
-    template: true
-    notes: 扩展模板，默认关闭。probe 到本机二进制后再启用。
+    notes: 一等 CLI 节点。probe 到 claude 二进制后即可调度。
 
   codex-cli:
     id: codex-cli
     name: Codex CLI
-    enabled: false
+    enabled: true
     kind: cli-json
+    category: CLI
     tier: coding
     costTier: medium
     command: codex
@@ -156,14 +199,14 @@ workers:
     concurrency: 1
     versionArgs: [--version]
     capabilities: [code, refactor, test]
-    template: true
-    notes: 扩展模板，默认关闭。
+    notes: 一等 CLI 节点。若存在多个 codex，优先 ~/.npm-global/bin/codex，否则选版本最新者。
 
   opencode:
     id: opencode
     name: OpenCode
     enabled: false
     kind: acp-stdio
+    category: CLI
     tier: coding
     costTier: medium
     command: opencode
@@ -212,7 +255,7 @@ workers:
     tools: [dispatch, followup, status]
     concurrency: 1
     capabilities: [research, architecture, adversarial-review]
-    notes: Neon 调研评审节点。由主控通过 gemini-app MCP 调用，Fleet 登记契约与状态。
+    notes: GeminiDock Neon 调研评审节点。由主控通过 gemini-app MCP 调用。
 
   gappcar-mcp:
     id: gappcar-mcp
@@ -230,7 +273,65 @@ workers:
     tools: [dispatch, followup, status]
     concurrency: 1
     capabilities: [research, architecture, adversarial-review, critique]
-    notes: Carbon 深度任务节点。由主控通过 gemini-app MCP 调用。
+    notes: GeminiDock Carbon 深度任务节点。由主控通过 gemini-app MCP 调用。
+
+  gapphy-mcp:
+    id: gapphy-mcp
+    name: gapphy MCP
+    enabled: true
+    kind: mcp-external
+    category: MCP
+    tier: research
+    costTier: low
+    command: ""
+    args: []
+    mcp: gemini-app
+    mcpTransport: descriptor
+    model: hydrogen
+    tools: [dispatch, followup, status]
+    concurrency: 1
+    capabilities: [research, review, parallel]
+    notes: GeminiDock Hydrogen 节点。用于并行步骤执行与快速复审。
+
+  grok-bot:
+    id: grok-bot
+    name: Grok Bot
+    enabled: false
+    kind: bot-http
+    category: Bot
+    tier: coding
+    costTier: medium
+    command: ""
+    args: []
+    url: ""
+    method: POST
+    authHeaderEnv: GROK_BOT_TOKEN
+    authHeaderName: Authorization
+    timeoutMs: 1800000
+    concurrency: 1
+    capabilities: [bot, webhook, browser, cloud]
+    template: true
+    notes: Grok Bot webhook 模板。填写 url 后可把云端、跨机或浏览器任务委托给 Grok Bot routines。
+
+  muse-bridge:
+    id: muse-bridge
+    name: Muse Bridge
+    enabled: false
+    kind: bot-http
+    category: Bot
+    tier: coding
+    costTier: medium
+    command: ""
+    args: []
+    url: ""
+    method: POST
+    authHeaderEnv: MUSE_BRIDGE_TOKEN
+    authHeaderName: Authorization
+    timeoutMs: 1800000
+    concurrency: 1
+    capabilities: [bot, desktop, muse]
+    template: true
+    notes: 可选 Muse.app 桌面桥接模板。macOS 上可通过本地 bridge 或 Grok Bot 委托 Muse 桌面任务。
 
   custom-bot:
     id: custom-bot
@@ -250,4 +351,4 @@ workers:
     concurrency: 1
     capabilities: [code, bot, webhook]
     template: true
-    notes: Bot / Cloud Agent HTTP webhook 模板。填写 url 与鉴权环境变量后启用。请求/响应使用统一 task contract，支持 continuationId。
+    notes: Bot / Cloud Agent HTTP webhook 模板。填写 url 与鉴权环境变量后启用。

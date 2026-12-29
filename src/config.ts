@@ -61,7 +61,7 @@ export function normalizeConfig(input: FleetConfig): FleetConfig {
     };
   }
   return {
-    version: Number(input.version ?? 2),
+    version: Number(input.version ?? 3),
     homeHint: input.homeHint,
     concurrency: {
       default: Number(input.concurrency?.default ?? 3),
@@ -78,7 +78,7 @@ export function normalizeConfig(input: FleetConfig): FleetConfig {
       port: Number(input.ui?.port ?? 4310),
     },
     routing: {
-      research: input.routing?.research ?? ["gappne", "gappcar"],
+      research: input.routing?.research ?? ["gappne", "gappcar", "gapphy"],
       coding: input.routing?.coding ?? Object.keys(workers),
       orchestrator: input.routing?.orchestrator ?? "agy",
     },

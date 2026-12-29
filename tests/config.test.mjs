@@ -31,7 +31,11 @@ test("config loading merges machine-local overrides without losing defaults", ()
   assert.equal(config.workers["clavue-acp"].command, "clavue-go");
   assert.equal(config.concurrency.default, 4);
   assert.equal(config.research.gappne.model, "neon");
-  assert.equal(config.workers["claude-code"].enabled, false);
+  assert.equal(config.workers["claude-code"].enabled, true);
+  assert.equal(config.workers["cursor-agent"].command, "cursor-agent");
+  assert.equal(config.workers["codex-cli"].enabled, true);
+  assert.ok(config.workers["grok-cli"].args.includes("-w"));
+  assert.equal(config.research.gapphy.model, "hydrogen");
 });
 
 test("sync-style refresh of fleet.yaml does not clobber fleet.local.yaml", () => {

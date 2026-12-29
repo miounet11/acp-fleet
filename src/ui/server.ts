@@ -17,6 +17,7 @@ import { initFleet } from "../init.js";
 import { mcpConfigSnippet } from "../mcp.js";
 import { fleetHome, webRoot } from "../paths.js";
 import { probeMachine } from "../probe.js";
+import { runSetup } from "../setup.js";
 import { listRuns, loadRun, readTaskLogs, summarizeRuns } from "../runs.js";
 import { skillStatus } from "../skill.js";
 import type { WorkerConfig } from "../types.js";
@@ -63,6 +64,10 @@ function onboardingPayload() {
     bootstrap: oneLiner,
     bootstrapService: `${oneLiner} -s -- --service`,
     bootstrapStartUi: `${oneLiner} -s -- --start-ui`,
+    bootstrapSetupAll: `${oneLiner} -s -- --setup-all`,
+    setup: "acp-fleet setup --all",
+    setupDryRun: "acp-fleet setup --all --dry-run",
+    setupMcp: "acp-fleet setup --with mcp-hosts",
     bootstrapLocal: `cd ${repoGuess} && ./scripts/bootstrap.sh`,
     ui: "acp-fleet ui --port 4310",
     service: "acp-fleet service install",
@@ -106,6 +111,23 @@ export function createUiServer() {
       }
       if (pathname === "/api/probe" && (req.method === "GET" || req.method === "POST")) {
         send(res, 200, await probeMachine());
+        return;
+      }
+      if (pathname === "/api/setup" && req.method === "GET") {
+        send(res, 200, await probeMachine());
+        return;
+      }
+      if (pathname === "/api/setup" && req.method === "POST") {
+        const body = (await readBody(req)) as { dryRun?: boolean; with?: string; all?: boolean };
+        send(
+          res,
+          200,
+          await runSetup({
+            dryRun: Boolean(body.dryRun),
+            with: body.with,
+            all: body.all ?? !body.with,
+          }),
+        );
         return;
       }
       if (pathname === "/api/workers" && req.method === "GET") {

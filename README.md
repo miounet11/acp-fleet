@@ -21,7 +21,18 @@ acp-fleet ui
 ```bash
 curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --service
 curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --start-ui
+curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --setup-all
 ```
+
+安装后可继续做矩阵装机与 6 宿主 MCP 接线：
+
+```bash
+acp-fleet setup --all --dry-run
+acp-fleet setup --all
+acp-fleet setup --with clavue,geminidock,mcp-hosts
+```
+
+`setup` 会安装/更新 `clavue-go`，在 macOS Apple Silicon 上安装 GeminiDock，并把 `acp-fleet mcp` 写入 Antigravity、Cursor、Claude Code、Codex、Clavue、Grok。写入前会备份原配置，空文件按 `{}` 处理。Linux / Intel Mac 会跳过 geminidock 并给出说明。
 
 默认安装到 `~/src/acp-fleet`，可用 `ACP_FLEET_DIR` 覆盖。已 clone 时会 `git pull --ff-only` 后重装，可重复执行。
 
@@ -44,11 +55,13 @@ acp-fleet service install
 
 ## 架构
 
-v2 把执行节点统一成 **CLI / MCP / Bot**，对应异构算力，而不是只跑单一 CLI：
+v3 把 ACP Fleet 做成一键多机 **Dev Matrix**：先装机接线，再按 Neon / Carbon / Hydrogen 与异构 CLI/Bot 节点编排。
 
-1. **调研评审层（MCP）**：`gappne`（Neon）规划与评审，`gappcar`（Carbon）处理深度长周期任务，经 `gemini-app` MCP 的 `dispatch / followup / status`
-2. **并行执行层（CLI + Bot）**：Hydrogen 风格的并行执行由 `clavue-go acp`、`grok agent stdio --always-approve`、`grok -p --output-format json` 承担；也可接入 `bot-http` Cloud Agent / Bot webhook
-3. **AGY 主控层（Neon 回验）**：需求澄清、任务切片与 `writeScope`、契约拍板、Verify → Revise、冲突裁决、验收与交付
+1. **调研评审层（MCP / GeminiDock）**：`gappne`（Neon）、`gappcar`（Carbon）、`gapphy`（Hydrogen），经 `gemini-app` MCP 的 `dispatch / followup / status`
+2. **并行执行层（CLI + Bot）**：`clavue-go acp`、`grok agent stdio --always-approve`、`grok -p --output-format json -w`、`cursor-agent`、`claude -p --output-format json`、`codex exec --json`；云端/跨机/浏览器任务可委托 `grok-bot`，macOS 桌面任务可走可选 `muse-bridge`
+3. **主控层**：需求澄清、任务切片与 `writeScope`、契约拍板、Verify → Revise、跨厂商 diff 审查与交付
+
+始终显式调用 `clavue-go`、`grok`、`cursor-agent`，不要使用裸 `agent`。`probe` 会提示外部卷路径、重复二进制和 `agent` 别名冲突，并报告 6 个宿主是否已注册 `acp-fleet` 与 `gemini-app`。
 
 这与 Gemini 4 的 Neon / Hydrogen / Carbon 分工同构：Neon 负责规划与最终验证，Hydrogen 负责并行执行指定步骤，Carbon 负责深度任务；在 ACP Fleet 里分别落到 MCP 调研节点、CLI/Bot 执行节点，以及主控验收闭环。
 
@@ -89,7 +102,7 @@ acp-fleet sync
 3. `acp-fleet probe` 确认路径与版本
 4. 无需改 Skill；路由矩阵从注册表读取
 
-默认模板（关闭）：`claude-code`、`codex-cli`、`opencode`、`custom-acp`。
+默认一等节点：`clavue-acp`、`grok-acp`、`grok-cli`、`cursor-agent`、`claude-code`、`codex-cli`。默认关闭模板：`opencode`、`custom-acp`、`grok-bot`、`muse-bridge`、`custom-bot`。
 
 ## 接入 AGY
 
@@ -107,6 +120,7 @@ acp-fleet mcp --print-config
 
 ```bash
 acp-fleet init
+acp-fleet setup [--all] [--with clavue,geminidock,mcp-hosts] [--dry-run]
 acp-fleet probe [--json]
 acp-fleet dispatch --manifest task.yaml
 acp-fleet resume <runId>

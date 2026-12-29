@@ -9,7 +9,7 @@ const state = {
 };
 
 const titles = {
-  overview: ["总览与算力分工矩阵", "三层算力：调研评审、ACP 并行编码、AGY 主控。"],
+  overview: ["总览与算力分工矩阵", "一键装机、六宿主接线，以及调研 / 编码 / 主控三层算力。"],
   workers: ["ACP 资源池管理", "探测本机二进制、调整并发与路径，新增资源只写本地覆盖配置。"],
   dispatch: ["任务调度与 Worktree 监控", "按 writeScope 隔离并行任务，查看日志、合规状态并清理 worktree。"],
   onboarding: ["快速开启与多机复用", "一条无需密码的命令即可在任意 macOS / Linux 机器安装并复用。"],
@@ -45,6 +45,7 @@ function categoryBadge(kind, category) {
 function badge(status) {
   const map = {
     ready: "ok",
+    skipped: "warn",
     succeeded: "ok",
     external: "info",
     running: "info",
@@ -102,6 +103,63 @@ async function refresh() {
   render();
 }
 
+function renderMatrixSetup(probe) {
+  const matrix = probe?.matrix || [];
+  const hosts = probe?.hosts || [];
+  const warnings = probe?.warnings || [];
+  return `
+    <article class="card" style="margin-top:16px">
+      <div class="row">
+        <h3>一键装机与宿主接线 (Matrix Setup)</h3>
+        <div class="row">
+          <button class="btn ghost small" id="btn-setup-dry">预览 setup --with mcp-hosts</button>
+          <button class="btn small" id="btn-setup-mcp">应用 MCP 接线</button>
+        </div>
+      </div>
+      <p class="muted">检测 clavue-go、geminidock、grok、cursor-agent、claude、codex、Grok Bot、Muse，并把 acp-fleet MCP 写入 6 个宿主。</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>矩阵工具</th><th>状态</th><th>路径</th><th>警告</th></tr></thead>
+        <tbody>
+          ${matrix.map((item) => `<tr><td>${item.name}</td><td>${badge(item.status)}</td><td>${item.resolvedPath || item.command || "-"}</td><td>${(item.warnings || []).join("；") || "-"}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">暂无矩阵探测结果</td></tr>`}
+        </tbody>
+      </table></div>
+      <div class="table-wrap" style="margin-top:12px"><table>
+        <thead><tr><th>宿主</th><th>配置</th><th>acp-fleet</th><th>gemini-app</th></tr></thead>
+        <tbody>
+          ${hosts.map((host) => `<tr><td>${host.name}</td><td>${host.configPath}</td><td>${host.acpFleet ? badge("ready").replace("ready", "已注册") : badge("missing").replace("missing", "未注册")}</td><td>${host.geminiApp ? badge("ready").replace("ready", "已注册") : badge("missing").replace("missing", "未注册")}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">暂无宿主接线状态</td></tr>`}
+        </tbody>
+      </table></div>
+      ${warnings.length ? `<p class="muted">警告：${warnings.join("；")}</p>` : ""}
+      <pre class="code" id="setup-preview" hidden></pre>
+    </article>
+  `;
+}
+
+function bindMatrixSetup() {
+  document.getElementById("btn-setup-dry")?.addEventListener("click", async () => {
+    try {
+      const result = await api("/api/setup", { method: "POST", body: JSON.stringify({ dryRun: true, with: "mcp-hosts" }) });
+      const preview = document.getElementById("setup-preview");
+      if (preview) {
+        preview.hidden = false;
+        preview.textContent = JSON.stringify(result, null, 2);
+      }
+      toast("已生成 dry-run 预览");
+    } catch (error) {
+      toast(error.message);
+    }
+  });
+  document.getElementById("btn-setup-mcp")?.addEventListener("click", async () => {
+    try {
+      await api("/api/setup", { method: "POST", body: JSON.stringify({ dryRun: false, with: "mcp-hosts" }) });
+      toast("已写入 6 宿主 MCP 配置");
+      await refresh();
+    } catch (error) {
+      toast(error.message);
+    }
+  });
+}
+
 function renderOverview() {
   const data = state.overview;
   if (!data) return;
@@ -118,7 +176,7 @@ function renderOverview() {
       </article>
       <article class="card tier-coding">
         <h3>ACP 并行编码层</h3>
-        <p class="muted">clavue-go acp · grok agent stdio · grok CLI</p>
+        <p class="muted">clavue-go · grok · cursor-agent · claude · codex · Grok Bot</p>
         <p>并行编码、重构、测试编写。每个任务进入独立 git worktree，并强制 writeScope。</p>
       </article>
       <article class="card tier-agy">
@@ -132,6 +190,7 @@ function renderOverview() {
       <article class="card"><div class="muted">历史 Run</div><div class="metric">${data.metrics?.runs ?? 0}</div></article>
       <article class="card"><div class="muted">writeScope 违规</div><div class="metric">${data.metrics?.scopeViolations ?? 0}</div></article>
     </div>
+    ${renderMatrixSetup(data.probe)}
     <article class="card" style="margin-top:16px">
       <div class="row"><h3>本机探测</h3><span class="muted">${data.probe?.hostname || ""} · git ${data.probe?.git?.status || ""}</span></div>
       <div class="table-wrap"><table>
@@ -142,6 +201,7 @@ function renderOverview() {
       </table></div>
     </article>
   `;
+  bindMatrixSetup();
 }
 
 function renderWorkers() {
@@ -348,6 +408,8 @@ function renderOnboarding() {
     <div class="grid cols-2">
       ${copyBlock("安装并启用后台服务", data.bootstrapService || `${oneLiner} -s -- --service`)}
       ${copyBlock("安装后立即打开面板", data.bootstrapStartUi || `${oneLiner} -s -- --start-ui`)}
+      ${copyBlock("安装并执行矩阵装机", data.bootstrapSetupAll || `${oneLiner} -s -- --setup-all`)}
+      ${copyBlock("矩阵装机 dry-run", data.setupDryRun || "acp-fleet setup --all --dry-run")}
       ${copyBlock("当前仓库本地引导", data.bootstrapLocal || "./scripts/bootstrap.sh")}
       ${copyBlock("打开管理面板", data.ui || "acp-fleet ui --port 4310")}
       ${copyBlock("安装后台服务", data.service || "acp-fleet service install")}

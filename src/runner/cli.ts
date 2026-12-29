@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
+import { resolveWorkerCommand } from "../binaries.js";
 import type { WorkerConfig } from "../types.js";
 import { appendLog, safeJsonParse } from "../util.js";
 
@@ -36,10 +37,11 @@ export function buildCliArgs(worker: WorkerConfig, prompt: string): { args: stri
 
 export async function runCliWorker(options: CliRunOptions): Promise<CliRunResult> {
   const { args, stdin } = buildCliArgs(options.worker, options.prompt);
+  const command = await resolveWorkerCommand(options.worker.command);
   const stdoutLog = path.join(options.logDir, "stdout.log");
   const stderrLog = path.join(options.logDir, "stderr.log");
   return new Promise((resolve) => {
-    const child = spawn(options.worker.command, args, {
+    const child = spawn(command, args, {
       cwd: options.cwd,
       env: { ...process.env, ...(options.worker.env ?? {}) },
       stdio: ["pipe", "pipe", "pipe"],

@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { resolveWorkerCommand } from "../binaries.js";
 import type { JsonRpcMessage, WorkerConfig } from "../types.js";
 import { appendLog } from "../util.js";
 import { assertWriteAllowed } from "../writescope.js";
@@ -31,7 +32,7 @@ interface Pending {
 }
 
 export async function runAcpWorker(options: AcpRunOptions): Promise<AcpRunResult> {
-  const command = options.worker.command;
+  const command = await resolveWorkerCommand(options.worker.command);
   const args = options.worker.args ?? [];
   const stdoutLog = path.join(options.logDir, "acp.jsonl");
   const stderrLog = path.join(options.logDir, "stderr.log");

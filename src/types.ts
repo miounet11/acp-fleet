@@ -108,6 +108,28 @@ export interface ProbeResult {
   concurrency: number;
   costTier: CostTier;
   capabilities: string[];
+  warnings?: string[];
+}
+
+export interface MatrixToolStatus {
+  id: string;
+  name: string;
+  command: string;
+  resolvedPath: string | null;
+  version: string | null;
+  status: "ready" | "missing" | "skipped" | "template" | "external";
+  detail: string;
+  warnings: string[];
+}
+
+export interface HostMcpStatus {
+  id: string;
+  name: string;
+  configPath: string;
+  detected: boolean;
+  exists: boolean;
+  acpFleet: boolean;
+  geminiApp: boolean;
 }
 
 export interface MachineProbe {
@@ -118,6 +140,9 @@ export interface MachineProbe {
   git: ProbeResult;
   workers: ProbeResult[];
   research: ProbeResult[];
+  matrix: MatrixToolStatus[];
+  hosts: HostMcpStatus[];
+  warnings: string[];
   probedAt: string;
 }
 

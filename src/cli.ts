@@ -6,6 +6,7 @@ import { collectRun } from "./collect.js";
 import { loadFleetConfig } from "./config.js";
 import { dispatchManifest, loadManifest, normalizeManifest, resumeRun } from "./dispatch.js";
 import { initFleet } from "./init.js";
+import { formatSetup, runSetup } from "./setup.js";
 import { mcpConfigSnippet, startMcpServer } from "./mcp.js";
 import { formatProbe, probeMachine } from "./probe.js";
 import { listRuns, loadRun, readTaskLogs } from "./runs.js";
@@ -59,6 +60,7 @@ function help(): string {
 
 用法:
   acp-fleet init [--force]
+  acp-fleet setup [--all] [--with clavue,geminidock,mcp-hosts] [--dry-run] [--json]
   acp-fleet probe [--json]
   acp-fleet dispatch --manifest task.yaml
   acp-fleet dispatch --repo . --prompt "..." --write-scope "src/**" [--worker grok-cli] [--verify "npm test"] [--base main]
@@ -88,6 +90,18 @@ async function main(): Promise<void> {
 
   if (command === "init") {
     print(initFleet({ force: Boolean(args.flags.force) }), true);
+    return;
+  }
+
+  if (command === "setup") {
+    initFleet();
+    const result = await runSetup({
+      all: Boolean(args.flags.all),
+      with: flagString(args.flags, "with"),
+      dryRun: Boolean(args.flags["dry-run"]),
+    });
+    print(asJson ? result : formatSetup(result), asJson);
+    if (result.steps.some((step) => !step.ok)) process.exitCode = 1;
     return;
   }
 
