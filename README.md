@@ -10,19 +10,35 @@
 curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash
 ```
 
-安装后打开面板：
+默认一键安装会同时安装并启动后台服务，面板地址是 `http://127.0.0.1:4310`，重启后也会自动拉起。若 `4310` 已被占用，`acp-fleet ui` 会自动改用 `4311..4399` 的空闲端口。安装本地域名后，可以直接打开 **http://clavue**，不必记端口：
 
 ```bash
-acp-fleet ui
+sudo acp-fleet domain install
 ```
 
-可选：安装时直接启用后台服务或立刻启动面板：
+若不想安装后台服务：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --service
+curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --no-service
+```
+
+其他可选参数：
+
+```bash
 curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --start-ui
 curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --setup-all
+curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --with-domain
 ```
+
+`--service` 仍可用，效果与默认行为相同。容器或没有 `launchctl` / `systemctl --user` 的环境里，bootstrap 会给出警告并继续完成安装，此时请手动运行 `acp-fleet ui`。
+
+bootstrap 结束后，如果 `/etc/hosts` 里还没有 `clavue`，会打印：
+
+```bash
+sudo acp-fleet domain install  # 开启 http://clavue 免端口直达
+```
+
+以 root 运行，或传入 `--with-domain` 时，会自动执行 `acp-fleet domain install`。该命令会写入 `127.0.0.1 clavue`，并安装系统级反向代理，把 `http://clavue` 转到当前面板端口。若 80 端口已被 Nginx / Caddy 占用，会给出可直接粘贴的反向代理片段。
 
 安装后可继续做矩阵装机与 6 宿主 MCP 接线：
 
@@ -45,7 +61,7 @@ cd ~/src/acp-fleet
 acp-fleet ui
 ```
 
-浏览器打开 `http://127.0.0.1:4310`。后台常驻：
+浏览器打开 `http://clavue` 或 `http://127.0.0.1:4310`。也可以运行 `acp-fleet open`。默认 bootstrap 已经安装后台服务；如需手动重装：
 
 ```bash
 acp-fleet service install
@@ -130,6 +146,9 @@ acp-fleet collect <runId> [--merge]
 acp-fleet cleanup [--run <runId>]
 acp-fleet mcp
 acp-fleet ui [--port 4310] [--host 127.0.0.1]
+acp-fleet open
+acp-fleet proxy [--host 127.0.0.1] [--port 80] [--hostname clavue]
+acp-fleet domain install|status|uninstall [--hostname clavue] [--dry-run]
 acp-fleet service install|status|uninstall
 acp-fleet install-skill [--target DIR]
 acp-fleet sync

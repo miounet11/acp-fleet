@@ -13,6 +13,8 @@ import { listRuns, loadRun, readTaskLogs } from "./runs.js";
 import { serviceInstall, serviceStatus, serviceUninstall } from "./service.js";
 import { installSkill, skillStatus } from "./skill.js";
 import { syncFleet } from "./sync.js";
+import { domainInstall, domainStatus, domainUninstall, openBrowser, resolveOpenUrl } from "./domain.js";
+import { startProxy } from "./proxy.js";
 import { startUi } from "./ui/server.js";
 
 interface Args {
@@ -71,6 +73,9 @@ function help(): string {
   acp-fleet cleanup [--run id] [--all-finished]
   acp-fleet mcp [--print-config]
   acp-fleet ui [--port 4310] [--host 127.0.0.1]
+  acp-fleet open
+  acp-fleet proxy [--host 127.0.0.1] [--port 80] [--hostname clavue]
+  acp-fleet domain install|status|uninstall [--hostname clavue] [--dry-run]
   acp-fleet service install|status|uninstall
   acp-fleet install-skill [--target DIR] [--copy]
   acp-fleet sync
@@ -217,6 +222,59 @@ async function main(): Promise<void> {
       port: flagString(args.flags, "port") ? Number(flagString(args.flags, "port")) : undefined,
     });
     print(`ACP Fleet dashboard: ${started.url}`);
+    if (started.shifted) {
+      print(`端口 ${started.requestedPort} 已被占用，已自动改用 ${started.port}`);
+    }
+    return;
+  }
+
+  if (command === "open") {
+    const resolved = resolveOpenUrl();
+    print(resolved.url);
+    openBrowser(resolved.url);
+    return;
+  }
+
+  if (command === "proxy") {
+    try {
+      const started = await startProxy({
+        host: flagString(args.flags, "host"),
+        port: flagString(args.flags, "port") ? Number(flagString(args.flags, "port")) : undefined,
+        hostname: flagString(args.flags, "hostname"),
+      });
+      print(`ACP Fleet proxy: ${started.url} -> ui-runtime.json`);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "EACCES") {
+        print("监听 80 端口需要 root。请运行: sudo acp-fleet domain install");
+        process.exitCode = 1;
+        return;
+      }
+      throw error;
+    }
+    return;
+  }
+
+  if (command === "domain") {
+    const action = args._[1] ?? "status";
+    const options = {
+      hostname: flagString(args.flags, "hostname"),
+      dryRun: Boolean(args.flags["dry-run"]),
+    };
+    if (action === "install") {
+      const result = await domainInstall(options);
+      print(result, true);
+      if (result.needsRoot) print(String(result.message ?? result.command));
+      if (result.snippet) print(String(result.snippet));
+      return;
+    }
+    if (action === "uninstall") {
+      const result = await domainUninstall(options);
+      print(result, true);
+      if ("needsRoot" in result && result.needsRoot) print(String(result.message));
+      return;
+    }
+    print(await domainStatus(options), true);
     return;
   }
 

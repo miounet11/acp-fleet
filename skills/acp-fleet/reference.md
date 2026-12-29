@@ -6,6 +6,14 @@
 - 运行时共享：`~/.acp-fleet/fleet.yaml`
 - 机器本地：`~/.acp-fleet/fleet.local.yaml`（`sync` 永不覆盖）
 - 运行日志：`~/.acp-fleet/runs/<runId>/`
+- 面板运行时：`~/.acp-fleet/ui-runtime.json`（当前 host/port/pid/url）
+
+面板默认监听 `4310`；若被占用会自动改用 `4311..4399`。安装本地域名后打开 `http://clavue`：
+
+```bash
+sudo acp-fleet domain install
+acp-fleet open
+```
 
 合并顺序：default → fleet.yaml → fleet.local.yaml。对象深合并，数组整体替换。
 

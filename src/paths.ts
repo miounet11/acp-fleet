@@ -19,6 +19,7 @@ export function fleetPaths(home = fleetHome()) {
     worktreesDir: path.join(home, "worktrees"),
     logsDir: path.join(home, "logs"),
     serviceDir: path.join(home, "service"),
+    uiRuntimeJson: path.join(home, "ui-runtime.json"),
   };
 }
 

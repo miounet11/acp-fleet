@@ -403,14 +403,18 @@ function renderOnboarding() {
       <div class="row"><h3>一键安装（无需密码）</h3><button class="btn small" data-copy="${encodeURIComponent(oneLiner)}">复制</button></div>
       <p class="muted">公开仓库：<a href="${repoUrl}" target="_blank" rel="noreferrer">${repoUrl}</a></p>
       <pre class="code">${oneLiner.replace(/[<>&]/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[ch]))}</pre>
-      <p class="muted">macOS / Linux 均可。默认安装到 ~/src/acp-fleet，可重复执行。</p>
+      <p class="muted">macOS / Linux 均可。默认安装到 ~/src/acp-fleet，并自动启用后台服务。推荐打开 <strong>http://clavue</strong>；未安装域名时使用 http://127.0.0.1:4310。若 4310 被占用，面板会自动改用空闲端口。可重复执行。</p>
     </article>
     <div class="grid cols-2">
-      ${copyBlock("安装并启用后台服务", data.bootstrapService || `${oneLiner} -s -- --service`)}
-      ${copyBlock("安装后立即打开面板", data.bootstrapStartUi || `${oneLiner} -s -- --start-ui`)}
+      ${copyBlock("默认安装并启用后台服务", data.bootstrapService || oneLiner)}
+      ${copyBlock("安装但跳过后台服务", data.bootstrapNoService || `${oneLiner} -s -- --no-service`)}
+      ${copyBlock("安装后前台打开面板", data.bootstrapStartUi || `${oneLiner} -s -- --start-ui`)}
       ${copyBlock("安装并执行矩阵装机", data.bootstrapSetupAll || `${oneLiner} -s -- --setup-all`)}
       ${copyBlock("矩阵装机 dry-run", data.setupDryRun || "acp-fleet setup --all --dry-run")}
       ${copyBlock("当前仓库本地引导", data.bootstrapLocal || "./scripts/bootstrap.sh")}
+      ${copyBlock("打开 http://clavue", data.domainUrl || "http://clavue")}
+      ${copyBlock("安装本地域名", data.domainInstall || "sudo acp-fleet domain install")}
+      ${copyBlock("打开当前面板", data.open || "acp-fleet open")}
       ${copyBlock("打开管理面板", data.ui || "acp-fleet ui --port 4310")}
       ${copyBlock("安装后台服务", data.service || "acp-fleet service install")}
       ${copyBlock("MCP 注册片段（AGY / Cursor / Claude）", data.mcp || {})}
@@ -424,7 +428,7 @@ function renderOnboarding() {
           ${skills.map((item) => `<tr><td>${item.target}</td><td>${badge(item.state === "missing" ? "missing" : "ready").replace("ready", item.state)}</td></tr>`).join("")}
         </tbody>
       </table></div>
-      <p class="muted">多机复用步骤：每台机器执行同一条 curl 安装命令 → 如有本机路径差异，只改 ~/.acp-fleet/fleet.local.yaml → 打开 acp-fleet ui。</p>
+      <p class="muted">多机复用步骤：每台机器执行同一条 curl 安装命令。默认会安装并启动后台服务；如需跳过，追加 --no-service。本机路径差异只改 ~/.acp-fleet/fleet.local.yaml。</p>
     </article>
   `;
   document.querySelectorAll("[data-copy]").forEach((btn) => {

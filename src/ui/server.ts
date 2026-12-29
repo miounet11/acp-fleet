@@ -21,6 +21,7 @@ import { runSetup } from "../setup.js";
 import { listRuns, loadRun, readTaskLogs, summarizeRuns } from "../runs.js";
 import { skillStatus } from "../skill.js";
 import type { WorkerConfig } from "../types.js";
+import { clearUiRuntime, writeUiRuntime } from "../ui-runtime.js";
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -62,7 +63,8 @@ function onboardingPayload() {
   return {
     repoUrl,
     bootstrap: oneLiner,
-    bootstrapService: `${oneLiner} -s -- --service`,
+    bootstrapService: oneLiner,
+    bootstrapNoService: `${oneLiner} -s -- --no-service`,
     bootstrapStartUi: `${oneLiner} -s -- --start-ui`,
     bootstrapSetupAll: `${oneLiner} -s -- --setup-all`,
     setup: "acp-fleet setup --all",
@@ -70,6 +72,9 @@ function onboardingPayload() {
     setupMcp: "acp-fleet setup --with mcp-hosts",
     bootstrapLocal: `cd ${repoGuess} && ./scripts/bootstrap.sh`,
     ui: "acp-fleet ui --port 4310",
+    open: "acp-fleet open",
+    domainInstall: "sudo acp-fleet domain install",
+    domainUrl: "http://clavue",
     service: "acp-fleet service install",
     probe: "acp-fleet probe",
     skill: "acp-fleet install-skill",
@@ -263,12 +268,44 @@ export function createUiServer() {
   });
 }
 
-export async function startUi(options: { host?: string; port?: number } = {}) {
-  initFleet();
-  const config = loadFleetConfig();
+function listen(server: ReturnType<typeof createUiServer>, port: number, host: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onError = (error: NodeJS.ErrnoException) => {
+      server.off("listening", onListening);
+      reject(error);
+    };
+    const onListening = () => {
+      server.off("error", onError);
+      resolve();
+    };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen(port, host);
+  });
+}
+
+export async function startUi(options: { host?: string; port?: number; home?: string } = {}) {
+  initFleet({ home: options.home });
+  const config = loadFleetConfig(options.home);
   const host = options.host ?? config.ui.host;
-  const port = options.port ?? config.ui.port;
-  const server = createUiServer();
-  await new Promise<void>((resolve) => server.listen(port, host, () => resolve()));
-  return { server, host, port, url: `http://${host}:${port}` };
+  const requestedPort = options.port ?? config.ui.port;
+  const maxPort = requestedPort <= 4399 ? 4399 : requestedPort;
+  let lastError: unknown;
+  for (let port = requestedPort; port <= maxPort; port += 1) {
+    const server = createUiServer();
+    try {
+      await listen(server, port, host);
+      const runtime = writeUiRuntime({ host, port, pid: process.pid }, options.home);
+      const cleanup = () => clearUiRuntime(options.home, process.pid);
+      server.on("close", cleanup);
+      process.once("exit", cleanup);
+      return { server, host, port, requestedPort, url: runtime.url, shifted: port !== requestedPort };
+    } catch (error) {
+      lastError = error;
+      server.close();
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "EADDRINUSE") throw error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(`无法在 ${requestedPort}-${maxPort} 找到可用端口`);
 }

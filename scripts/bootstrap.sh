@@ -2,18 +2,21 @@
 # ACP Fleet bootstrap.
 # Works both inside a local checkout and as a zero-clone one-liner:
 #   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash
-#   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --service
+#   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --no-service
 #   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --start-ui
+#   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --with-domain
 set -euo pipefail
 
 REPO_URL="${ACP_FLEET_REPO_URL:-https://github.com/miounet11/acp-fleet.git}"
 INSTALL_DIR="${ACP_FLEET_DIR:-$HOME/src/acp-fleet}"
 ROOT=""
-WANT_SERVICE=0
+RUN_SERVICE=1
 WANT_START_UI=0
 WANT_SETUP_ALL=0
+WANT_WITH_DOMAIN=0
 
 info() { printf '==> %s\n' "$*"; }
+warn() { printf '警告: %s\n' "$*" >&2; }
 fail() { printf '错误: %s\n' "$*" >&2; exit 1; }
 
 need_cmd() {
@@ -26,19 +29,23 @@ ACP Fleet bootstrap
 
 用法:
   ./scripts/bootstrap.sh
-  ./scripts/bootstrap.sh --service
+  ./scripts/bootstrap.sh --no-service
   ./scripts/bootstrap.sh --start-ui
   ./scripts/bootstrap.sh --setup-all
+  ./scripts/bootstrap.sh --with-domain
   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash
-  curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --service
+  curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --no-service
   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --start-ui
   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --setup-all
+  curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --with-domain
 
 选项:
-  --service    安装并启用后台面板服务（launchd / systemd --user）
-  --start-ui   安装完成后立即启动 acp-fleet ui
-  --setup-all  安装完成后执行 acp-fleet setup --all
-  -h, --help   显示帮助
+  --service     兼容旧参数；默认就会安装并启用后台面板服务
+  --no-service  跳过后台服务安装
+  --start-ui    安装完成后前台启动 acp-fleet ui（此时跳过后台服务，避免端口冲突）
+  --setup-all   安装完成后执行 acp-fleet setup --all
+  --with-domain 安装完成后启用 http://clavue 免端口直达（需要 root 时会提示 sudo）
+  -h, --help    显示帮助
 
 环境变量:
   ACP_FLEET_DIR        零 clone 安装目录，默认 $HOME/src/acp-fleet
@@ -49,11 +56,13 @@ EOF
 parse_args() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --service) WANT_SERVICE=1 ;;
+      --service) RUN_SERVICE=1 ;;
+      --no-service) RUN_SERVICE=0 ;;
       --start-ui) WANT_START_UI=1 ;;
       --setup-all) WANT_SETUP_ALL=1 ;;
+      --with-domain) WANT_WITH_DOMAIN=1 ;;
       -h|--help) usage; exit 0 ;;
-      *) fail "未知参数: $1（可用 --service / --start-ui / --setup-all / --help）" ;;
+      *) fail "未知参数: $1（可用 --service / --no-service / --start-ui / --setup-all / --with-domain / --help）" ;;
     esac
     shift
   done
@@ -137,6 +146,46 @@ maybe_persist_path_hint() {
   esac
 }
 
+service_backend_available() {
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    command -v launchctl >/dev/null 2>&1
+    return
+  fi
+  command -v systemctl >/dev/null 2>&1 || return 1
+  systemctl --user show-environment >/dev/null 2>&1
+}
+
+install_background_service() {
+  if ! service_backend_available; then
+    warn "当前环境无法启用后台服务（未检测到可用的 launchctl 或 systemctl --user）。安装已完成，请改用: acp-fleet ui"
+    return 0
+  fi
+  info "安装并启动后台面板服务"
+  if ! acp-fleet service install; then
+    warn "后台服务安装失败。安装已完成，请改用: acp-fleet ui"
+    return 0
+  fi
+}
+
+hosts_has_clavue() {
+  [[ -f /etc/hosts ]] && grep -Eq '(^|[[:space:]])clavue([[:space:]]|$)' /etc/hosts
+}
+
+maybe_install_domain() {
+  if hosts_has_clavue; then
+    info "已检测到本地域名 clavue，可直接打开 http://clavue"
+    return 0
+  fi
+  if [[ "$(id -u)" -eq 0 || "$WANT_WITH_DOMAIN" -eq 1 ]]; then
+    info "安装本地域名 http://clavue"
+    if ! acp-fleet domain install; then
+      warn "本地域名安装未完成。可稍后运行: sudo acp-fleet domain install"
+    fi
+    return 0
+  fi
+  printf '%s\n' "sudo acp-fleet domain install  # 开启 http://clavue 免端口直达"
+}
+
 main() {
   parse_args "$@"
 
@@ -178,10 +227,13 @@ main() {
 
   chmod +x "$ROOT/scripts/bootstrap.sh" "$ROOT/dist/cli.js" || true
 
-  if [[ "$WANT_SERVICE" -eq 1 ]]; then
-    info "安装后台面板服务"
-    acp-fleet service install
+  if [[ "$RUN_SERVICE" -eq 1 && "$WANT_START_UI" -eq 0 ]]; then
+    install_background_service
+  elif [[ "$RUN_SERVICE" -eq 0 ]]; then
+    info "已按 --no-service 跳过后台服务"
   fi
+
+  maybe_install_domain
 
   cat <<EOF
 
@@ -189,11 +241,19 @@ ACP Fleet 已就绪。
 仓库: https://github.com/miounet11/acp-fleet
 安装目录: $ROOT
 
-打开管理面板:
-  acp-fleet ui
+管理面板:
+  http://clavue
+  http://127.0.0.1:4310
 
-后台常驻（重启后仍可用）:
-  acp-fleet service install
+如需前台打开面板:
+  acp-fleet ui
+  acp-fleet open
+
+开启免端口直达:
+  sudo acp-fleet domain install
+
+跳过默认后台服务:
+  ./scripts/bootstrap.sh --no-service
 
 其他机器一键安装（无需密码）:
   curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash
@@ -207,12 +267,8 @@ ACP Fleet 已就绪。
 EOF
 
   if [[ "$WANT_START_UI" -eq 1 ]]; then
-    if [[ "$WANT_SERVICE" -eq 1 ]]; then
-      info "已请求 --service，面板由后台服务提供；跳过前台 acp-fleet ui，避免端口冲突"
-    else
-      info "启动管理面板"
-      acp-fleet ui
-    fi
+    info "启动管理面板"
+    acp-fleet ui
   fi
 }
 

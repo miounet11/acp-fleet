@@ -61,6 +61,11 @@ test("dashboard API endpoints respond for health, overview, workers, runs, and o
       onboarding.bootstrap,
       "curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash",
     );
+    assert.equal(onboarding.bootstrapService, onboarding.bootstrap);
+    assert.match(onboarding.bootstrapNoService, /--no-service/);
+    assert.equal(onboarding.domainUrl, "http://clavue");
+    assert.equal(onboarding.domainInstall, "sudo acp-fleet domain install");
+    assert.equal(onboarding.open, "acp-fleet open");
     assert.ok(onboarding.mcp.mcpServers["acp-fleet"]);
 
     const html = await fetch(`${base}/`).then((res) => res.text());

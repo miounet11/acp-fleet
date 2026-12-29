@@ -81,6 +81,8 @@ acp-fleet status
 acp-fleet collect <runId>
 acp-fleet cleanup --run <runId>
 acp-fleet ui
+acp-fleet open
+acp-fleet domain install --dry-run
 acp-fleet mcp --print-config
 acp-fleet install-skill
 acp-fleet sync
