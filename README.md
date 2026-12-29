@@ -2,10 +2,33 @@
 
 面向多机复用的 ACP 编排器：用声明式资源池、隔离 `git worktree` 和全局 Skill，把 AGY 主控 Token 留给高杠杆环节。
 
-## 30 秒快速开始
+公开仓库：[https://github.com/miounet11/acp-fleet](https://github.com/miounet11/acp-fleet)
+
+## 一键安装（macOS / Linux，无需密码）
 
 ```bash
-git clone <本仓库> ~/src/acp-fleet
+curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash
+```
+
+安装后打开面板：
+
+```bash
+acp-fleet ui
+```
+
+可选：安装时直接启用后台服务或立刻启动面板：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --service
+curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --start-ui
+```
+
+默认安装到 `~/src/acp-fleet`，可用 `ACP_FLEET_DIR` 覆盖。已 clone 时会 `git pull --ff-only` 后重装，可重复执行。
+
+也可以在已有仓库里运行：
+
+```bash
+git clone https://github.com/miounet11/acp-fleet.git ~/src/acp-fleet
 cd ~/src/acp-fleet
 ./scripts/bootstrap.sh
 acp-fleet ui
@@ -31,7 +54,7 @@ acp-fleet service install
 
 ## 多机复用
 
-每台机器执行同一套 bootstrap。共享策略放在仓库和 `~/.acp-fleet/fleet.yaml`，本机二进制路径与并发只写：
+每台机器执行同一条一键安装命令。共享策略放在仓库和 `~/.acp-fleet/fleet.yaml`，本机二进制路径与并发只写：
 
 ```yaml
 # ~/.acp-fleet/fleet.local.yaml

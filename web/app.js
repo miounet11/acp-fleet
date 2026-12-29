@@ -12,7 +12,7 @@ const titles = {
   overview: ["总览与算力分工矩阵", "三层算力：调研评审、ACP 并行编码、AGY 主控。"],
   workers: ["ACP 资源池管理", "探测本机二进制、调整并发与路径，新增资源只写本地覆盖配置。"],
   dispatch: ["任务调度与 Worktree 监控", "按 writeScope 隔离并行任务，查看日志、合规状态并清理 worktree。"],
-  onboarding: ["快速开启与多机复用", "一条命令完成安装，所有机器复用同一套 Git 仓库与全局 Skill。"],
+  onboarding: ["快速开启与多机复用", "一条无需密码的命令即可在任意 macOS / Linux 机器安装并复用。"],
 };
 
 async function api(path, options) {
@@ -304,9 +304,20 @@ function copyBlock(label, value) {
 function renderOnboarding() {
   const data = state.onboarding || {};
   const skills = data.skillStatus?.targets || [];
+  const repoUrl = data.repoUrl || "https://github.com/miounet11/acp-fleet";
+  const oneLiner =
+    data.bootstrap ||
+    "curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash";
   document.getElementById("view-onboarding").innerHTML = `
+    <article class="card" style="margin-bottom:16px">
+      <div class="row"><h3>一键安装（无需密码）</h3><button class="btn small" data-copy="${encodeURIComponent(oneLiner)}">复制</button></div>
+      <p class="muted">公开仓库：<a href="${repoUrl}" target="_blank" rel="noreferrer">${repoUrl}</a></p>
+      <pre class="code">${oneLiner.replace(/[<>&]/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[ch]))}</pre>
+      <p class="muted">macOS / Linux 均可。默认安装到 ~/src/acp-fleet，可重复执行。</p>
+    </article>
     <div class="grid cols-2">
-      ${copyBlock("macOS / Linux 一键引导", data.bootstrap || "")}
+      ${copyBlock("安装并启用后台服务", data.bootstrapService || `${oneLiner} -s -- --service`)}
+      ${copyBlock("安装后立即打开面板", data.bootstrapStartUi || `${oneLiner} -s -- --start-ui`)}
       ${copyBlock("当前仓库本地引导", data.bootstrapLocal || "./scripts/bootstrap.sh")}
       ${copyBlock("打开管理面板", data.ui || "acp-fleet ui --port 4310")}
       ${copyBlock("安装后台服务", data.service || "acp-fleet service install")}
@@ -321,7 +332,7 @@ function renderOnboarding() {
           ${skills.map((item) => `<tr><td>${item.target}</td><td>${badge(item.state === "missing" ? "missing" : "ready").replace("ready", item.state)}</td></tr>`).join("")}
         </tbody>
       </table></div>
-      <p class="muted">多机复用步骤：每台机器 clone 同一仓库 → 运行 bootstrap.sh → 如有本机路径差异，只改 ~/.acp-fleet/fleet.local.yaml → 打开 acp-fleet ui。</p>
+      <p class="muted">多机复用步骤：每台机器执行同一条 curl 安装命令 → 如有本机路径差异，只改 ~/.acp-fleet/fleet.local.yaml → 打开 acp-fleet ui。</p>
     </article>
   `;
   document.querySelectorAll("[data-copy]").forEach((btn) => {

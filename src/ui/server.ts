@@ -54,8 +54,14 @@ function demoMode(home = fleetHome()): boolean {
 
 function onboardingPayload() {
   const repoGuess = process.cwd();
+  const repoUrl = "https://github.com/miounet11/acp-fleet";
+  const oneLiner =
+    "curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash";
   return {
-    bootstrap: `git clone <本仓库地址> ~/src/acp-fleet && cd ~/src/acp-fleet && ./scripts/bootstrap.sh`,
+    repoUrl,
+    bootstrap: oneLiner,
+    bootstrapService: `${oneLiner} -s -- --service`,
+    bootstrapStartUi: `${oneLiner} -s -- --start-ui`,
     bootstrapLocal: `cd ${repoGuess} && ./scripts/bootstrap.sh`,
     ui: "acp-fleet ui --port 4310",
     service: "acp-fleet service install",

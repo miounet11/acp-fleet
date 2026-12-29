@@ -78,7 +78,10 @@
     ]
   },
   "onboarding": {
-    "bootstrap": "git clone <ACP_FLEET_REPO> ~/src/acp-fleet && cd ~/src/acp-fleet && ./scripts/bootstrap.sh",
+    "repoUrl": "https://github.com/miounet11/acp-fleet",
+    "bootstrap": "curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash",
+    "bootstrapService": "curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --service",
+    "bootstrapStartUi": "curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash -s -- --start-ui",
     "bootstrapLocal": "./scripts/bootstrap.sh",
     "ui": "acp-fleet ui --port 4310",
     "service": "acp-fleet service install",

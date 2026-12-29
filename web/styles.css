@@ -78,6 +78,7 @@ main { padding: 28px 32px 48px; }
 }
 .card h3, .card h2 { margin: 0 0 8px; }
 .muted { color: var(--muted); }
+a { color: var(--accent); }
 .metric { font-size: 28px; font-weight: 800; }
 .tier-research { border-top: 3px solid var(--accent-2); }
 .tier-coding { border-top: 3px solid var(--accent); }

@@ -56,6 +56,11 @@ test("dashboard API endpoints respond for health, overview, workers, runs, and o
 
     const onboarding = await fetch(`${base}/api/onboarding`).then((res) => res.json());
     assert.match(onboarding.ui, /acp-fleet ui/);
+    assert.equal(onboarding.repoUrl, "https://github.com/miounet11/acp-fleet");
+    assert.equal(
+      onboarding.bootstrap,
+      "curl -fsSL https://raw.githubusercontent.com/miounet11/acp-fleet/main/scripts/bootstrap.sh | bash",
+    );
     assert.ok(onboarding.mcp.mcpServers["acp-fleet"]);
 
     const html = await fetch(`${base}/`).then((res) => res.text());
