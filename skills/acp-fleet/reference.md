@@ -42,6 +42,7 @@ workers:
 
 - `acp-fleet`
 - `fleet`
+- `fleetno`
 - `plan-fleet`
 - `rev-fleet`
 
@@ -55,7 +56,7 @@ workers:
 - `~/.codex/skills`
 - `~/.grok/skills`
 
-`--target ~/.clavue/skills` 会把上述 4 个 Skill 都装进该目录。
+`--target ~/.clavue/skills` 会把上述 5 个 Skill 都装进该目录。
 
 ## 矩阵装机
 

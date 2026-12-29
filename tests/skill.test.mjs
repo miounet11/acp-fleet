@@ -6,7 +6,7 @@ import { ensureRuntimeConfig, loadFleetConfig } from "../dist/config.js";
 import { installSkill, listSkillSources, readSkillFrontmatter, skillStatus } from "../dist/skill.js";
 import { repoRoot, tempDir } from "./helpers.mjs";
 
-const SKILL_NAMES = ["acp-fleet", "fleet", "plan-fleet", "rev-fleet"];
+const SKILL_NAMES = ["acp-fleet", "fleet", "fleetno", "plan-fleet", "rev-fleet"];
 const HOST_ROOTS = [
   [".agents", "skills"],
   [".clavue", "skills"],
@@ -17,7 +17,7 @@ const HOST_ROOTS = [
   [".grok", "skills"],
 ];
 
-test("all four fleet skills have clavue-compatible frontmatter", () => {
+test("all five fleet skills have clavue-compatible frontmatter", () => {
   const sources = listSkillSources();
   assert.deepEqual(
     sources.map((item) => item.name).sort(),
@@ -28,9 +28,11 @@ test("all four fleet skills have clavue-compatible frontmatter", () => {
     assert.equal(frontmatter.name, name);
     assert.ok(frontmatter.description.length > 8);
   }
+  const fleetno = readSkillFrontmatter(path.join(repoRoot, "skills", "fleetno", "SKILL.md"));
+  assert.match(fleetno.description, /[\u4e00-\u9fff]/);
 });
 
-test("install-skill writes all four skills into clavue, agents, and the other host roots", () => {
+test("install-skill writes all five skills into clavue, agents, and the other host roots", () => {
   const hostHome = tempDir("fleet-host-");
   const fleetHome = tempDir("fleet-home-");
   process.env.ACP_FLEET_HOST_HOME = hostHome;
@@ -38,7 +40,8 @@ test("install-skill writes all four skills into clavue, agents, and the other ho
   ensureRuntimeConfig({ home: fleetHome });
 
   const result = installSkill({ home: fleetHome });
-  assert.equal(result.installed.length, SKILL_NAMES.length * HOST_ROOTS.length);
+  assert.equal(result.installed.length, 35);
+  assert.equal(SKILL_NAMES.length * HOST_ROOTS.length, 35);
 
   for (const parts of HOST_ROOTS) {
     for (const name of SKILL_NAMES) {
@@ -51,20 +54,20 @@ test("install-skill writes all four skills into clavue, agents, and the other ho
   }
 
   const status = skillStatus(fleetHome);
-  assert.equal(status.targets.length, SKILL_NAMES.length * HOST_ROOTS.length);
+  assert.equal(status.targets.length, 35);
   assert.equal(status.targets.every((item) => item.state === "linked" || item.state === "copied"), true);
-  assert.ok(status.targets.some((item) => item.target.includes(`${path.sep}.clavue${path.sep}skills${path.sep}fleet`)));
+  assert.ok(status.targets.some((item) => item.target.includes(`${path.sep}.clavue${path.sep}skills${path.sep}fleetno`)));
   assert.ok(status.targets.some((item) => item.target.includes(`${path.sep}.agents${path.sep}skills${path.sep}plan-fleet`)));
 });
 
-test("install-skill --target installs all four skills into one host root", () => {
+test("install-skill --target installs all five skills into one host root", () => {
   const hostHome = tempDir("fleet-host-");
   const fleetHome = tempDir("fleet-home-");
   process.env.ACP_FLEET_HOST_HOME = hostHome;
   process.env.ACP_FLEET_HOME = fleetHome;
   const target = path.join(hostHome, ".clavue", "skills");
   const result = installSkill({ target, home: fleetHome });
-  assert.equal(result.installed.length, 4);
+  assert.equal(result.installed.length, 5);
   for (const name of SKILL_NAMES) {
     assert.equal(fs.existsSync(path.join(target, name, "SKILL.md")), true);
   }
