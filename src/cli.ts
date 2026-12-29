@@ -4,7 +4,7 @@ import path from "node:path";
 import { cleanupRuns } from "./cleanup.js";
 import { collectRun } from "./collect.js";
 import { loadFleetConfig } from "./config.js";
-import { dispatchManifest, loadManifest, normalizeManifest } from "./dispatch.js";
+import { dispatchManifest, loadManifest, normalizeManifest, resumeRun } from "./dispatch.js";
 import { initFleet } from "./init.js";
 import { mcpConfigSnippet, startMcpServer } from "./mcp.js";
 import { formatProbe, probeMachine } from "./probe.js";
@@ -62,6 +62,7 @@ function help(): string {
   acp-fleet probe [--json]
   acp-fleet dispatch --manifest task.yaml
   acp-fleet dispatch --repo . --prompt "..." --write-scope "src/**" [--worker grok-cli] [--verify "npm test"] [--base main]
+  acp-fleet resume <runId> [--json]
   acp-fleet status [runId] [--json]
   acp-fleet logs <runId> [--task id]
   acp-fleet collect <runId> [--merge] [--json]
@@ -121,12 +122,26 @@ async function main(): Promise<void> {
             prompt: flagString(args.flags, "prompt"),
             writeScope: writeScope ? writeScope.split(",").map((item) => item.trim()) : [],
             verify: flagString(args.flags, "verify") ? [flagString(args.flags, "verify")] : [],
+            maxRevisions: flagString(args.flags, "max-revisions")
+              ? Number(flagString(args.flags, "max-revisions"))
+              : undefined,
+            fallbackWorkerId: flagString(args.flags, "fallback"),
           },
         ],
       });
     }
     const run = await dispatchManifest(manifest);
     print(asJson ? run : `run ${run.id}  ${run.status}\n${run.tasks.map((task) => `  ${task.id} ${task.status} ${task.branch}`).join("\n")}`, asJson);
+    if (run.status !== "succeeded") process.exitCode = 1;
+    return;
+  }
+
+  if (command === "resume") {
+    initFleet();
+    const runId = args._[1];
+    if (!runId) throw new Error("需要 runId");
+    const run = await resumeRun(runId);
+    print(asJson ? run : `run ${run.id}  ${run.status}\n${run.tasks.map((task) => `  ${task.id} ${task.status} revisions=${task.revisionCount ?? 0}`).join("\n")}`, asJson);
     if (run.status !== "succeeded") process.exitCode = 1;
     return;
   }

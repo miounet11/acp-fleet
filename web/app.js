@@ -37,6 +37,11 @@ function toast(message) {
   setTimeout(() => el.classList.add("hidden"), 2200);
 }
 
+function categoryBadge(kind, category) {
+  const label = category || (kind === "bot-http" ? "Bot" : String(kind || "").includes("mcp") ? "MCP" : "CLI");
+  return `<span class="badge info">${label}</span>`;
+}
+
 function badge(status) {
   const map = {
     ready: "ok",
@@ -151,9 +156,9 @@ function renderWorkers() {
       ${workers.map((worker) => {
         const live = probe[worker.id] || {};
         return `<article class="card worker-card">
-          <div class="row"><h3>${worker.name}</h3>${badge(live.status || (worker.enabled ? "ready" : "disabled"))}</div>
+          <div class="row"><h3>${worker.name}</h3><span>${categoryBadge(worker.kind, worker.category)} ${badge(live.status || (worker.enabled ? "ready" : "disabled"))}</span></div>
           <div class="muted">${worker.id} · ${worker.kind} · 成本 ${worker.costTier}</div>
-          <div>路径：${live.resolvedPath || worker.command || "未配置"}</div>
+          <div>路径：${live.resolvedPath || worker.url || worker.command || worker.mcp || "未配置"}</div>
           <div>能力：${(worker.capabilities || []).join(" / ")}</div>
           <p class="muted">${worker.notes || ""}</p>
           <div class="form-grid">
@@ -219,9 +224,12 @@ function renderDispatch() {
               <td>${run.id}</td>
               <td>${badge(run.status)}</td>
               <td>${run.repo}</td>
-              <td>${(run.tasks || []).map((task) => `${task.id}:${task.status}`).join(", ")}</td>
+              <td>${(run.tasks || []).map((task) => `${task.id}:${task.status} · rev ${task.revisionCount ?? 0}/${task.maxRevisions ?? 2}`).join(", ")}</td>
               <td>${scopeOk ? badge("succeeded").replace("succeeded", "合规") : badge("scope_violation").replace("scope_violation", "越界")}</td>
-              <td><button class="btn ghost small" data-cleanup="${run.id}">清理</button></td>
+              <td>
+                <button class="btn small" data-resume="${run.id}">断点续跑 / 重试</button>
+                <button class="btn ghost small" data-cleanup="${run.id}">清理</button>
+              </td>
             </tr>
             <tr class="${state.expanded[run.id] ? "" : "hidden"}" data-detail="${run.id}"><td colspan="6"><pre>加载日志中…</pre></td></tr>`;
           }).join("") || `<tr><td colspan="6" class="muted">暂无运行记录。可先派发一个任务，或在无后端时查看演示数据。</td></tr>`}
@@ -255,18 +263,40 @@ function renderDispatch() {
   });
   document.querySelectorAll("[data-run]").forEach((row) => {
     row.addEventListener("click", async (event) => {
-      if (event.target.closest("[data-cleanup]")) return;
+      if (event.target.closest("[data-cleanup], [data-resume]")) return;
       const runId = row.dataset.run;
       state.expanded[runId] = !state.expanded[runId];
       renderDispatch();
       if (!state.expanded[runId]) return;
       const detail = document.querySelector(`[data-detail="${runId}"] pre`);
       try {
-        const logs = await api(`/api/runs/${encodeURIComponent(runId)}/logs`);
-        detail.textContent = JSON.stringify(logs, null, 2);
+        const [logs, runDetail] = await Promise.all([
+          api(`/api/runs/${encodeURIComponent(runId)}/logs`),
+          api(`/api/runs/${encodeURIComponent(runId)}`),
+        ]);
+        const timeline = (runDetail.tasks || []).map((task) => ({
+          id: task.id,
+          status: task.status,
+          revisionCount: task.revisionCount ?? 0,
+          continuationId: task.continuationId,
+          attempts: task.attempts || runDetail.state?.tasks?.[task.id]?.attempts || [],
+        }));
+        detail.textContent = JSON.stringify({ timeline, logs }, null, 2);
       } catch {
         const run = state.runs.find((item) => item.id === runId);
         detail.textContent = JSON.stringify(run, null, 2);
+      }
+    });
+  });
+  document.querySelectorAll("[data-resume]").forEach((btn) => {
+    btn.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      try {
+        await api(`/api/runs/${encodeURIComponent(btn.dataset.resume)}/resume`, { method: "POST", body: "{}" });
+        toast("已开始断点续跑");
+        setTimeout(refresh, 800);
+      } catch (error) {
+        toast(error.message);
       }
     });
   });
@@ -366,9 +396,12 @@ document.getElementById("add-worker-form").addEventListener("submit", async (eve
         name: form.get("name") || form.get("id"),
         kind: form.get("kind"),
         command: form.get("command"),
+        url: form.get("url") || undefined,
         args: String(form.get("args") || "").split(/\s+/).filter(Boolean),
         concurrency: Number(form.get("concurrency") || 1),
         costTier: form.get("costTier"),
+        authHeaderEnv: form.get("authHeaderEnv") || undefined,
+        fallbackWorkerId: form.get("fallbackWorkerId") || undefined,
         enabled: true,
       }),
     });

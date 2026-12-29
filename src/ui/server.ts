@@ -11,7 +11,8 @@ import {
   upsertLocalWorker,
   writeLocalOverride,
 } from "../config.js";
-import { dispatchManifest, normalizeManifest, startDispatch } from "../dispatch.js";
+import { dispatchManifest, normalizeManifest, startDispatch, startResume } from "../dispatch.js";
+import { tryLoadState } from "../state.js";
 import { initFleet } from "../init.js";
 import { mcpConfigSnippet } from "../mcp.js";
 import { fleetHome, webRoot } from "../paths.js";
@@ -128,7 +129,7 @@ export function createUiServer() {
           name: body.name ?? body.id,
           enabled: body.enabled ?? true,
           kind: body.kind ?? "acp-stdio",
-          tier: "coding",
+          tier: body.tier ?? "coding",
           costTier: body.costTier ?? "medium",
           command: body.command ?? "",
           args: body.args ?? [],
@@ -137,6 +138,15 @@ export function createUiServer() {
           protocol: body.protocol ?? "jsonrpc-2.0",
           protocolVersion: body.protocolVersion ?? 1,
           alwaysApprove: body.alwaysApprove ?? true,
+          url: body.url,
+          method: body.method ?? (body.kind === "bot-http" ? "POST" : undefined),
+          authHeaderEnv: body.authHeaderEnv,
+          authHeaderName: body.authHeaderName,
+          timeoutMs: body.timeoutMs,
+          mcp: body.mcp,
+          mcpUrl: body.mcpUrl,
+          mcpTransport: body.mcpTransport,
+          fallbackWorkerId: body.fallbackWorkerId,
         });
         send(res, 200, { ok: true, worker: config.workers[body.id] });
         return;
@@ -154,12 +164,27 @@ export function createUiServer() {
         return;
       }
       if (pathname === "/api/runs" && req.method === "GET") {
-        send(res, 200, { runs: listRuns() });
+        send(res, 200, {
+          runs: listRuns().map((run) => ({ ...run, state: tryLoadState(run.id) })),
+        });
+        return;
+      }
+      const resumeMatch = pathname.match(/^\/api\/runs\/([^/]+)\/resume$/);
+      if (resumeMatch && req.method === "POST") {
+        const runId = decodeURIComponent(resumeMatch[1] ?? "");
+        const wait = url.searchParams.get("wait") === "1";
+        if (wait) {
+          send(res, 200, await startResume(runId));
+          return;
+        }
+        void startResume(runId);
+        send(res, 202, { runId, status: "running" });
         return;
       }
       const runMatch = pathname.match(/^\/api\/runs\/([^/]+)$/);
       if (runMatch && req.method === "GET") {
-        send(res, 200, loadRun(decodeURIComponent(runMatch[1] ?? "")));
+        const runId = decodeURIComponent(runMatch[1] ?? "");
+        send(res, 200, { ...loadRun(runId), state: tryLoadState(runId) });
         return;
       }
       const logsMatch = pathname.match(/^\/api\/runs\/([^/]+)\/logs$/);

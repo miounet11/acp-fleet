@@ -1,7 +1,7 @@
 import { cleanupRuns } from "./cleanup.js";
 import { collectRun } from "./collect.js";
 import { loadFleetConfig } from "./config.js";
-import { dispatchManifest, normalizeManifest } from "./dispatch.js";
+import { dispatchManifest, normalizeManifest, resumeRun } from "./dispatch.js";
 import { probeMachine } from "./probe.js";
 import { listRuns, loadRun } from "./runs.js";
 import type { JsonRpcMessage } from "./types.js";
@@ -29,6 +29,15 @@ const TOOLS = [
         tasks: { type: "array" },
       },
       required: ["repo", "tasks"],
+    },
+  },
+  {
+    name: "fleet_resume",
+    description: "Resume an interrupted, timed-out, or failed run from saved state and continuationId.",
+    inputSchema: {
+      type: "object",
+      properties: { runId: { type: "string" } },
+      required: ["runId"],
     },
   },
   {
@@ -83,6 +92,8 @@ async function callTool(name: string, args: Record<string, unknown>) {
     }
     case "fleet_dispatch":
       return dispatchManifest(normalizeManifest(args));
+    case "fleet_resume":
+      return resumeRun(String(args.runId));
     case "fleet_status":
       return args.runId ? loadRun(String(args.runId)) : listRuns();
     case "fleet_collect":

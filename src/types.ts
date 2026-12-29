@@ -1,12 +1,15 @@
-export type WorkerKind = "acp-stdio" | "cli-json" | "mcp-research";
+export type WorkerKind = "acp-stdio" | "cli-json" | "mcp-external" | "mcp-research" | "bot-http";
+export type NodeCategory = "CLI" | "MCP" | "Bot";
 export type CostTier = "low" | "medium" | "high";
 export type WorkerTier = "research" | "coding" | "orchestrator";
+export type NodeResultStatus = "passed" | "needs_revision" | "failed" | "timeout";
 
 export interface WorkerConfig {
   id: string;
   name: string;
   enabled: boolean;
   kind: WorkerKind;
+  category?: NodeCategory;
   tier: WorkerTier;
   costTier: CostTier;
   command: string;
@@ -26,6 +29,18 @@ export interface WorkerConfig {
   fleetManagesWorktree?: boolean;
   env?: Record<string, string>;
   cwd?: string;
+  fallbackWorkerId?: string;
+  maxRevisions?: number;
+  mcp?: string;
+  mcpTransport?: "stdio" | "http" | "descriptor";
+  mcpUrl?: string;
+  tools?: string[];
+  model?: string;
+  url?: string;
+  method?: string;
+  authHeaderEnv?: string;
+  authHeaderName?: string;
+  timeoutMs?: number;
 }
 
 export interface ResearchResource {
@@ -110,10 +125,91 @@ export interface TaskManifest {
   id: string;
   worker?: string;
   prompt: string;
+  goal?: string;
+  context?: string;
   writeScope: string[];
   verify?: string[];
+  verifyCommand?: string | string[];
   timeoutMs?: number;
   title?: string;
+  continuationId?: string;
+  revisionFeedback?: string;
+  maxRevisions?: number;
+  fallbackWorkerId?: string;
+}
+
+export interface NodeTaskInput {
+  taskId: string;
+  goal: string;
+  context: string;
+  writeScope: string[];
+  verifyCommand?: string[];
+  continuationId?: string;
+  revisionFeedback?: string;
+  maxRevisions?: number;
+  fallbackWorkerId?: string;
+  worktreePath: string;
+  timeoutMs: number;
+  logDir: string;
+  prompt: string;
+}
+
+export interface NodeTaskOutput {
+  status: NodeResultStatus;
+  summary: string;
+  artifacts?: string[];
+  diffSummary?: string;
+  verification?: VerifyResult[];
+  continuationId?: string;
+  metrics: {
+    durationMs: number;
+    workerId: string;
+  };
+  error?: string;
+  timedOut: boolean;
+  ok: boolean;
+  pid?: number;
+}
+
+export interface NodeAdapter {
+  kind: WorkerKind;
+  category: NodeCategory;
+  execute(worker: WorkerConfig, input: NodeTaskInput): Promise<NodeTaskOutput>;
+}
+
+export interface AttemptRecord {
+  timestamp: string;
+  workerId: string;
+  status: string;
+  verification?: VerifyResult[];
+  writeScopeViolations?: string[];
+  diffSummary?: string;
+  continuationId?: string;
+  revisionFeedback?: string;
+  error?: string;
+}
+
+export interface TaskState {
+  taskId: string;
+  status: TaskStatus | NodeResultStatus;
+  revisionCount: number;
+  maxRevisions: number;
+  continuationId?: string;
+  activeWorkerId: string;
+  fallbackWorkerId?: string;
+  worktreePath?: string;
+  branch?: string;
+  attempts: AttemptRecord[];
+}
+
+export interface RunState {
+  runId: string;
+  plan: string[];
+  previousStep: string | null;
+  nextStep: string | null;
+  status: RunStatus;
+  updatedAt: string;
+  tasks: Record<string, TaskState>;
 }
 
 export interface DispatchManifest {
@@ -176,6 +272,12 @@ export interface TaskRecord {
   scope?: ScopeReport;
   verifyResults?: VerifyResult[];
   logDir: string;
+  revisionCount?: number;
+  maxRevisions?: number;
+  continuationId?: string;
+  fallbackWorkerId?: string;
+  attempts?: AttemptRecord[];
+  nodeStatus?: NodeResultStatus;
 }
 
 export interface RunRecord {

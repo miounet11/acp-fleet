@@ -33,6 +33,7 @@ workers:
 - `fleet_probe`
 - `fleet_list_workers`
 - `fleet_dispatch`
+- `fleet_resume`
 - `fleet_status`
 - `fleet_collect`
 - `fleet_cleanup`

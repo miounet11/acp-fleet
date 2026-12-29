@@ -30,10 +30,33 @@ export async function createWorktree(options: {
   const worktreePath = path.join(worktreeRoot(options.runId, options.home), options.taskId);
   ensureDir(path.dirname(worktreePath));
   if (fs.existsSync(worktreePath)) {
-    throw new Error(`worktree already exists: ${worktreePath}`);
+    return { worktreePath, branch };
+  }
+  const existing = await runCommand("git", ["-C", options.repo, "rev-parse", "--verify", branch], { timeoutMs: 15000 });
+  if (existing.exitCode === 0) {
+    await git(options.repo, ["worktree", "add", worktreePath, branch], 60000);
+    return { worktreePath, branch };
   }
   await git(options.repo, ["worktree", "add", "-b", branch, worktreePath, options.baseBranch], 60000);
   return { worktreePath, branch };
+}
+
+export async function ensureWorktree(options: {
+  repo: string;
+  runId: string;
+  taskId: string;
+  baseBranch: string;
+  home?: string;
+  worktreePath?: string;
+  branch?: string;
+}): Promise<{ worktreePath: string; branch: string }> {
+  if (options.worktreePath && fs.existsSync(options.worktreePath)) {
+    return {
+      worktreePath: options.worktreePath,
+      branch: options.branch || `acp-fleet/${options.runId}/${options.taskId}`.replace(/[^A-Za-z0-9._/-]/g, "-"),
+    };
+  }
+  return createWorktree(options);
 }
 
 export async function removeWorktree(repo: string, worktreePath: string, branch?: string): Promise<void> {

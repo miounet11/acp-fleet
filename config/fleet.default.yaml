@@ -1,4 +1,4 @@
-version: 1
+version: 2
 homeHint: ~/.acp-fleet
 
 concurrency:
@@ -182,6 +182,7 @@ workers:
     name: Custom ACP
     enabled: false
     kind: acp-stdio
+    category: CLI
     tier: coding
     costTier: medium
     command: ""
@@ -194,3 +195,59 @@ workers:
     capabilities: [code, acp]
     template: true
     notes: 自定义 ACP stdio agent 模板。在 fleet.local.yaml 填写 command/args 后启用。
+
+  gappne-mcp:
+    id: gappne-mcp
+    name: gappne MCP
+    enabled: true
+    kind: mcp-external
+    category: MCP
+    tier: research
+    costTier: low
+    command: ""
+    args: []
+    mcp: gemini-app
+    mcpTransport: descriptor
+    model: neon
+    tools: [dispatch, followup, status]
+    concurrency: 1
+    capabilities: [research, architecture, adversarial-review]
+    notes: Neon 调研评审节点。由主控通过 gemini-app MCP 调用，Fleet 登记契约与状态。
+
+  gappcar-mcp:
+    id: gappcar-mcp
+    name: gappcar MCP
+    enabled: true
+    kind: mcp-external
+    category: MCP
+    tier: research
+    costTier: low
+    command: ""
+    args: []
+    mcp: gemini-app
+    mcpTransport: descriptor
+    model: carbon
+    tools: [dispatch, followup, status]
+    concurrency: 1
+    capabilities: [research, architecture, adversarial-review, critique]
+    notes: Carbon 深度任务节点。由主控通过 gemini-app MCP 调用。
+
+  custom-bot:
+    id: custom-bot
+    name: Custom Bot
+    enabled: false
+    kind: bot-http
+    category: Bot
+    tier: coding
+    costTier: medium
+    command: ""
+    args: []
+    url: ""
+    method: POST
+    authHeaderEnv: ACP_FLEET_BOT_TOKEN
+    authHeaderName: Authorization
+    timeoutMs: 1800000
+    concurrency: 1
+    capabilities: [code, bot, webhook]
+    template: true
+    notes: Bot / Cloud Agent HTTP webhook 模板。填写 url 与鉴权环境变量后启用。请求/响应使用统一 task contract，支持 continuationId。

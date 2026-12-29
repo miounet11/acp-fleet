@@ -44,13 +44,20 @@ acp-fleet service install
 
 ## 架构
 
-三层算力：
+v2 把执行节点统一成 **CLI / MCP / Bot**，对应异构算力，而不是只跑单一 CLI：
 
-1. **调研评审层**：`gappne`（Neon）+ `gappcar`（Carbon），经 `gemini-app` MCP 的 `dispatch / followup / status`
-2. **ACP 并行编码层**：`clavue-go acp`、`grok agent stdio --always-approve`、`grok -p --output-format json`
-3. **AGY 主控层**：需求澄清、任务切片与 `writeScope`、契约拍板、冲突裁决、验收与交付
+1. **调研评审层（MCP）**：`gappne`（Neon）规划与评审，`gappcar`（Carbon）处理深度长周期任务，经 `gemini-app` MCP 的 `dispatch / followup / status`
+2. **并行执行层（CLI + Bot）**：Hydrogen 风格的并行执行由 `clavue-go acp`、`grok agent stdio --always-approve`、`grok -p --output-format json` 承担；也可接入 `bot-http` Cloud Agent / Bot webhook
+3. **AGY 主控层（Neon 回验）**：需求澄清、任务切片与 `writeScope`、契约拍板、Verify → Revise、冲突裁决、验收与交付
 
-执行层由 `acp-fleet` CLI 和本地 MCP server 承担：分配 worker、创建隔离 worktree、跑 ACP JSON-RPC 2.0 或 CLI JSON、校验 `writeScope`、执行验收命令、写结构化日志。
+这与 Gemini 4 的 Neon / Hydrogen / Carbon 分工同构：Neon 负责规划与最终验证，Hydrogen 负责并行执行指定步骤，Carbon 负责深度任务；在 ACP Fleet 里分别落到 MCP 调研节点、CLI/Bot 执行节点，以及主控验收闭环。
+
+统一任务契约：
+
+- 输入：`taskId`、`goal`、`context`、`writeScope`、`verifyCommand`、`continuationId`、`revisionFeedback`、`maxRevisions`、`fallbackWorkerId`
+- 输出：`status`（`passed` / `needs_revision` / `failed` / `timeout`）、`summary`、`diffSummary`、`verification`、`continuationId`、`metrics`
+
+每个 run 把状态机写到 `~/.acp-fleet/runs/<runId>/state.json`。worker 结束后先校验 `writeScope` 再跑验收；失败则在同一 worktree 自动修订，默认最多 2 次。主节点耗尽重试或不可用时，可升级到 `fallbackWorkerId`。中断后执行 `acp-fleet resume <runId>`。
 
 ## 多机复用
 
@@ -102,6 +109,7 @@ acp-fleet mcp --print-config
 acp-fleet init
 acp-fleet probe [--json]
 acp-fleet dispatch --manifest task.yaml
+acp-fleet resume <runId>
 acp-fleet status [runId]
 acp-fleet logs <runId>
 acp-fleet collect <runId> [--merge]

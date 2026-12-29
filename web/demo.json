@@ -43,10 +43,12 @@
   },
   "workers": {
     "workers": [
-      { "id": "clavue-acp", "name": "Clavue ACP", "enabled": true, "kind": "acp-stdio", "command": "clavue-go", "args": ["acp"], "concurrency": 2, "costTier": "medium", "capabilities": ["code", "acp"], "notes": "JSON-RPC 2.0 ACP over stdio" },
+      { "id": "clavue-acp", "name": "Clavue ACP", "enabled": true, "kind": "acp-stdio", "category": "CLI", "command": "clavue-go", "args": ["acp"], "concurrency": 2, "costTier": "medium", "capabilities": ["code", "acp"], "notes": "JSON-RPC 2.0 ACP over stdio" },
       { "id": "grok-acp", "name": "Grok ACP", "enabled": true, "kind": "acp-stdio", "command": "grok", "args": ["agent", "stdio", "--always-approve"], "concurrency": 2, "costTier": "medium", "capabilities": ["code", "acp"], "notes": "Grok Build ACP" },
       { "id": "grok-cli", "name": "Grok CLI", "enabled": true, "kind": "cli-json", "command": "grok", "args": ["-p", "--always-approve", "--output-format", "json"], "concurrency": 2, "costTier": "medium", "capabilities": ["code", "json"], "notes": "无头 JSON 输出" },
-      { "id": "claude-code", "name": "Claude Code", "enabled": false, "kind": "cli-json", "command": "claude", "args": ["-p"], "concurrency": 1, "costTier": "high", "capabilities": ["code"], "notes": "模板，默认关闭" }
+      { "id": "claude-code", "name": "Claude Code", "enabled": false, "kind": "cli-json", "category": "CLI", "command": "claude", "args": ["-p"], "concurrency": 1, "costTier": "high", "capabilities": ["code"], "notes": "模板，默认关闭" },
+      { "id": "gappne-mcp", "name": "gappne MCP", "enabled": true, "kind": "mcp-external", "category": "MCP", "mcp": "gemini-app", "concurrency": 1, "costTier": "low", "capabilities": ["research"], "notes": "Neon MCP descriptor" },
+      { "id": "custom-bot", "name": "Custom Bot", "enabled": false, "kind": "bot-http", "category": "Bot", "url": "", "concurrency": 1, "costTier": "medium", "capabilities": ["bot"], "notes": "Bot HTTP webhook 模板" }
     ],
     "probe": [
       { "id": "clavue-acp", "status": "ready", "resolvedPath": "/usr/local/bin/clavue-go" },

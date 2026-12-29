@@ -1,7 +1,7 @@
 {
   "name": "acp-fleet",
-  "version": "0.1.0",
-  "description": "Portable multi-machine ACP orchestrator, resource registry, global skill, and management dashboard.",
+  "version": "0.2.0",
+  "description": "Portable multi-machine ACP orchestrator with CLI, MCP, and Bot execution nodes.",
   "type": "module",
   "bin": {
     "acp-fleet": "./dist/cli.js"

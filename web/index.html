@@ -54,12 +54,17 @@
           <label>名称<input name="name" placeholder="My ACP" /></label>
           <label>类型
             <select name="kind">
-              <option value="acp-stdio">ACP stdio</option>
-              <option value="cli-json">CLI JSON</option>
+              <option value="acp-stdio">CLI · ACP stdio</option>
+              <option value="cli-json">CLI · JSON</option>
+              <option value="mcp-external">MCP · external</option>
+              <option value="bot-http">Bot · HTTP webhook</option>
             </select>
           </label>
-          <label>命令<input name="command" required placeholder="my-agent" /></label>
+          <label>命令<input name="command" placeholder="my-agent" /></label>
+          <label>Bot / MCP URL<input name="url" placeholder="https://bot.example/hooks/fleet" /></label>
           <label class="full">参数（空格分隔）<input name="args" placeholder="acp --stdio" /></label>
+          <label>鉴权环境变量<input name="authHeaderEnv" placeholder="ACP_FLEET_BOT_TOKEN" /></label>
+          <label>Fallback worker<input name="fallbackWorkerId" placeholder="grok-cli" /></label>
           <label>并发<input name="concurrency" type="number" min="1" value="1" /></label>
           <label>成本层
             <select name="costTier">

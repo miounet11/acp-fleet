@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import YAML from "yaml";
 import { defaultConfigPath, fleetPaths } from "./paths.js";
+import { nodeCategory } from "./nodes/category.js";
 import type { FleetConfig, WorkerConfig } from "./types.js";
 import { deepMerge, ensureDir, isPlainObject, readText, writeText } from "./util.js";
 
@@ -49,6 +50,7 @@ export function normalizeConfig(input: FleetConfig): FleetConfig {
       name: worker.name || id,
       enabled: Boolean(worker.enabled),
       kind: worker.kind || "acp-stdio",
+      category: worker.category ?? nodeCategory(worker.kind || "acp-stdio"),
       tier: worker.tier || "coding",
       costTier: worker.costTier || "medium",
       command: worker.command ?? "",
@@ -59,7 +61,7 @@ export function normalizeConfig(input: FleetConfig): FleetConfig {
     };
   }
   return {
-    version: Number(input.version ?? 1),
+    version: Number(input.version ?? 2),
     homeHint: input.homeHint,
     concurrency: {
       default: Number(input.concurrency?.default ?? 3),
@@ -137,6 +139,15 @@ export function listCodingWorkers(config: FleetConfig, onlyEnabled = false): Wor
   return Object.values(config.workers).filter((worker) => (onlyEnabled ? worker.enabled : true));
 }
 
+function workerRunnable(worker: WorkerConfig | undefined): worker is WorkerConfig {
+  if (!worker?.enabled) return false;
+  if (worker.kind === "bot-http") return Boolean(worker.url);
+  if (worker.kind === "mcp-external" || worker.kind === "mcp-research") {
+    return Boolean(worker.command || worker.mcpUrl || worker.url || worker.mcp);
+  }
+  return Boolean(worker.command);
+}
+
 export function resolveWorker(config: FleetConfig, workerId?: string): WorkerConfig {
   if (workerId) {
     const worker = config.workers[workerId];
@@ -146,9 +157,9 @@ export function resolveWorker(config: FleetConfig, workerId?: string): WorkerCon
   }
   for (const id of config.routing.coding) {
     const worker = config.workers[id];
-    if (worker?.enabled && worker.command) return worker;
+    if (workerRunnable(worker)) return worker;
   }
-  const fallback = Object.values(config.workers).find((worker) => worker.enabled && worker.command);
+  const fallback = Object.values(config.workers).find((worker) => workerRunnable(worker));
   if (!fallback) throw new Error("没有可用的已启用 ACP worker");
   return fallback;
 }
