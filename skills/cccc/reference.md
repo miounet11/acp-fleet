@@ -40,12 +40,13 @@ workers:
 
 `acp-fleet install-skill` 会安装：
 
-- `acp-fleet`
-- `fleet`
-- `fleetgo`
-- `fleetno`
-- `plan-fleet`
-- `rev-fleet`
+- `cc`
+- `ccc`
+- `cccc`
+- `ccp`
+- `ccr`
+
+升级时会清理指向本仓库的旧 Skill：`acp-fleet`、`fleet`、`fleetgo`、`fleetno`、`plan-fleet`、`rev-fleet`。
 
 目标目录：
 
@@ -57,7 +58,7 @@ workers:
 - `~/.codex/skills`
 - `~/.grok/skills`
 
-`--target ~/.clavue/skills` 会把上述 6 个 Skill 都装进该目录。
+`--target ~/.clavue/skills` 会把上述 5 个 Skill 都装进该目录。
 
 ## 矩阵装机
 

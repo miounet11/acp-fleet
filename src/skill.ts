@@ -2,10 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { hostHome } from "./hosts.js";
 import { writeInstallState, readInstallState } from "./init.js";
-import { expandHome, skillSourceDir, skillsRootDir } from "./paths.js";
+import { expandHome, packageRoot, skillSourceDir, skillsRootDir } from "./paths.js";
 import { ensureDir } from "./util.js";
 
-export const FLEET_SKILL_NAMES = ["acp-fleet", "fleet", "fleetgo", "fleetno", "plan-fleet", "rev-fleet"] as const;
+export const FLEET_SKILL_NAMES = ["cc", "ccc", "cccc", "ccp", "ccr"] as const;
+export const LEGACY_SKILL_NAMES = ["acp-fleet", "fleet", "fleetgo", "fleetno", "plan-fleet", "rev-fleet"] as const;
 
 export interface SkillFrontmatter {
   name: string;
@@ -27,11 +28,12 @@ export function defaultSkillRoots(home = hostHome()): string[] {
 export function listSkillSources(): Array<{ name: string; source: string }> {
   const root = skillsRootDir();
   if (!fs.existsSync(root)) return [];
+  const known = new Set<string>(FLEET_SKILL_NAMES);
   return fs
     .readdirSync(root, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && fs.existsSync(path.join(root, entry.name, "SKILL.md")))
+    .filter((entry) => known.has(entry.name) && entry.isDirectory() && fs.existsSync(path.join(root, entry.name, "SKILL.md")))
     .map((entry) => ({ name: entry.name, source: path.join(root, entry.name) }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => FLEET_SKILL_NAMES.indexOf(a.name as (typeof FLEET_SKILL_NAMES)[number]) - FLEET_SKILL_NAMES.indexOf(b.name as (typeof FLEET_SKILL_NAMES)[number]));
 }
 
 export function readSkillFrontmatter(skillFile: string): SkillFrontmatter {
@@ -76,14 +78,83 @@ function installOne(source: string, target: string, copy?: boolean): { target: s
   return { target, mode: "copy" };
 }
 
+function isKnownSkillDirName(name: string): boolean {
+  return (
+    FLEET_SKILL_NAMES.includes(name as (typeof FLEET_SKILL_NAMES)[number]) ||
+    LEGACY_SKILL_NAMES.includes(name as (typeof LEGACY_SKILL_NAMES)[number])
+  );
+}
+
 function resolveInstallRoots(target?: string): string[] {
   if (!target) return defaultSkillRoots();
   const resolved = expandHome(target);
   const base = path.basename(resolved);
-  if (FLEET_SKILL_NAMES.includes(base as (typeof FLEET_SKILL_NAMES)[number]) || fs.existsSync(path.join(resolved, "SKILL.md"))) {
+  if (isKnownSkillDirName(base) || fs.existsSync(path.join(resolved, "SKILL.md"))) {
     return [path.dirname(resolved)];
   }
   return [resolved];
+}
+
+function ownedRepoRoots(home?: string): string[] {
+  const roots = [packageRoot(), skillsRootDir()];
+  const recorded = readInstallState(home)?.repoPath;
+  if (recorded) {
+    roots.push(recorded, path.join(recorded, "skills"));
+  }
+  return [...new Set(roots.map((item) => path.resolve(item)))];
+}
+
+function pathInside(candidate: string, root: string): boolean {
+  const resolvedCandidate = path.resolve(candidate);
+  const resolvedRoot = path.resolve(root);
+  return resolvedCandidate === resolvedRoot || resolvedCandidate.startsWith(resolvedRoot + path.sep);
+}
+
+function symlinkPointsIntoRepo(target: string, home?: string): boolean {
+  try {
+    const stat = fs.lstatSync(target);
+    if (!stat.isSymbolicLink()) return false;
+    const raw = fs.readlinkSync(target);
+    const resolved = path.resolve(path.dirname(target), raw);
+    const candidates = [resolved];
+    try {
+      candidates.push(fs.realpathSync(target));
+    } catch {
+      // broken symlink still counts if the recorded link path is inside the repo
+    }
+    return candidates.some((candidate) => ownedRepoRoots(home).some((root) => pathInside(candidate, root)));
+  } catch {
+    return false;
+  }
+}
+
+function isRecordedSkillTarget(target: string, recorded: string[]): boolean {
+  const resolved = path.resolve(target);
+  return recorded.some((item) => path.resolve(item) === resolved);
+}
+
+export function cleanupLegacySkills(options: { roots?: string[]; home?: string } = {}): string[] {
+  const roots = options.roots ?? defaultSkillRoots();
+  const recorded = readInstallState(options.home)?.skillTargets ?? [];
+  const removed: string[] = [];
+  for (const root of roots) {
+    for (const name of LEGACY_SKILL_NAMES) {
+      const target = path.join(root, name);
+      let exists = false;
+      try {
+        fs.lstatSync(target);
+        exists = true;
+      } catch {
+        exists = false;
+      }
+      if (!exists) continue;
+      if (symlinkPointsIntoRepo(target, options.home) || isRecordedSkillTarget(target, recorded)) {
+        fs.rmSync(target, { recursive: true, force: true });
+        removed.push(target);
+      }
+    }
+  }
+  return removed;
 }
 
 export function defaultSkillTargets(home = hostHome()): string[] {
@@ -98,6 +169,7 @@ export function installSkill(options: { target?: string; copy?: boolean; home?: 
   for (const skill of skills) readSkillFrontmatter(path.join(skill.source, "SKILL.md"));
 
   const roots = resolveInstallRoots(options.target);
+  const removedLegacy = cleanupLegacySkills({ roots, home: options.home });
   const installed: Array<{ target: string; skill: string; mode: "link" | "copy" }> = [];
   for (const root of roots) {
     ensureDir(root);
@@ -107,13 +179,20 @@ export function installSkill(options: { target?: string; copy?: boolean; home?: 
     }
   }
   const previous = readInstallState(options.home);
+  const removed = new Set(removedLegacy.map((item) => path.resolve(item)));
+  const kept = (previous?.skillTargets ?? []).filter((item) => !removed.has(path.resolve(item)));
   writeInstallState(
     {
-      skillTargets: [...new Set([...(previous?.skillTargets ?? []), ...installed.map((item) => item.target)])],
+      skillTargets: [...new Set([...kept, ...installed.map((item) => item.target)])],
     },
     options.home,
   );
-  return { source: skillsRootDir(), skills: skills.map((item) => item.name), installed };
+  return {
+    source: skillsRootDir(),
+    skills: skills.map((item) => item.name),
+    installed,
+    removedLegacy,
+  };
 }
 
 function targetState(target: string): "missing" | "linked" | "copied" | "broken" {

@@ -105,14 +105,13 @@
     "mcp": { "mcpServers": { "acp-fleet": { "command": "acp-fleet", "args": ["mcp"] } } },
     "skillStatus": {
       "targets": [
-        { "skill": "acp-fleet", "target": "~/.agents/skills/acp-fleet", "state": "missing" },
-        { "skill": "fleet", "target": "~/.clavue/skills/fleet", "state": "missing" },
-        { "skill": "fleetgo", "target": "~/.clavue/skills/fleetgo", "state": "missing" },
-        { "skill": "fleetno", "target": "~/.clavue/skills/fleetno", "state": "missing" },
-        { "skill": "plan-fleet", "target": "~/.clavue/skills/plan-fleet", "state": "missing" },
-        { "skill": "rev-fleet", "target": "~/.clavue/skills/rev-fleet", "state": "missing" },
-        { "skill": "acp-fleet", "target": "~/.cursor/skills/acp-fleet", "state": "missing" },
-        { "skill": "acp-fleet", "target": "~/.claude/skills/acp-fleet", "state": "missing" }
+        { "skill": "cc", "target": "~/.agents/skills/cc", "state": "missing" },
+        { "skill": "ccc", "target": "~/.clavue/skills/ccc", "state": "missing" },
+        { "skill": "cccc", "target": "~/.clavue/skills/cccc", "state": "missing" },
+        { "skill": "ccp", "target": "~/.clavue/skills/ccp", "state": "missing" },
+        { "skill": "ccr", "target": "~/.clavue/skills/ccr", "state": "missing" },
+        { "skill": "ccc", "target": "~/.cursor/skills/ccc", "state": "missing" },
+        { "skill": "ccc", "target": "~/.claude/skills/ccc", "state": "missing" }
       ]
     }
   }

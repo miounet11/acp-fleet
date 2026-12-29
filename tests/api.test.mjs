@@ -70,7 +70,8 @@ test("dashboard API endpoints respond for health, overview, workers, runs, and o
 
     const skill = await fetch(`${base}/api/skill`).then((res) => res.json());
     assert.ok(skill.targets.some((item) => String(item.target).includes(".clavue")));
-    assert.ok(skill.targets.some((item) => item.skill === "fleet"));
+    assert.ok(skill.targets.some((item) => item.skill === "ccc"));
+    assert.equal(skill.targets.length, 35);
 
     const html = await fetch(`${base}/`).then((res) => res.text());
     assert.match(html, /总览与算力分工矩阵/);

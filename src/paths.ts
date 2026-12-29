@@ -46,7 +46,7 @@ export function skillsRootDir(): string {
   return path.join(packageRoot(), "skills");
 }
 
-export function skillSourceDir(name = "acp-fleet"): string {
+export function skillSourceDir(name = "cccc"): string {
   return path.join(skillsRootDir(), name);
 }
 

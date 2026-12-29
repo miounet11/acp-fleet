@@ -74,14 +74,15 @@ acp-fleet service install
 
 ## 斜杠命令与四档路由
 
-安装 Skill 后，clavue 和其他宿主可以直接使用。日常默认命令是 **`/fleetgo`**：
+安装 Skill 后，clavue 和其他宿主可以直接使用。日常默认命令是 **`/ccc`**：
 
-- `/fleetgo`：推荐的单一日常入口。先低 Token 探仓切片，范围不清时升级规划，并行编码后做跨厂商验收
-- `/acp-fleet`：完整编排说明
-- `/plan-fleet`：并行规划，锁定接口契约、数据库边界和正交切片
-- `/fleet`：日常并行执行，自动 Verify → Revise
-- `/fleetno`：超低 Token 模式。主控不探仓、不重编码、不高频轮询，第一轮交给 gappne/gappcar 读仓切片，再由 ACP Fleet 并行执行
-- `/rev-fleet`：跨厂商验收，给出红灯问题与合并结论
+- `/ccc`：日常默认万金油。先低 Token 探仓切片，范围不清时自动对抗规划，并行编码后做跨厂商验收
+- `/cc`：极致省流。主控不探仓、不重编码、不高频轮询，第一轮交给 gappne/gappcar 读仓切片，再由 ACP Fleet 并行执行
+- `/cccc`：完整全形态编排说明，覆盖装机、探测、续跑和四步工作流
+- `/ccp`：对抗规划，锁定接口契约、数据库边界和正交切片
+- `/ccr`：异构交叉验收，给出红灯问题与合并结论
+
+`acp-fleet install-skill`、`acp-fleet sync` 和 `bootstrap.sh` 升级时，会清理指向本仓库的旧 Skill 链接：`acp-fleet`、`fleet`、`fleetgo`、`fleetno`、`plan-fleet`、`rev-fleet`。
 
 | 档位 | Worker | 模型 | 用途 |
 | --- | --- | --- | --- |
@@ -146,7 +147,7 @@ acp-fleet sync
 ## 接入 AGY
 
 1. `acp-fleet install-skill`  
-   会把 `acp-fleet`、`fleet`、`fleetgo`、`fleetno`、`plan-fleet`、`rev-fleet` 链接到 `~/.agents/skills`、`~/.clavue/skills`、`~/.gemini/antigravity-cli/skills`、`~/.cursor/skills`、`~/.claude/skills`、`~/.codex/skills`、`~/.grok/skills`
+   会把 `cc`、`ccc`、`cccc`、`ccp`、`ccr` 链接到 `~/.agents/skills`、`~/.clavue/skills`、`~/.gemini/antigravity-cli/skills`、`~/.cursor/skills`、`~/.claude/skills`、`~/.codex/skills`、`~/.grok/skills`，并清理指向本仓库的旧 Skill 链接
 2. 注册 MCP：
 
 ```bash

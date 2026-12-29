@@ -422,11 +422,11 @@ function renderOnboarding() {
     </div>
     <article class="card" style="margin-top:16px">
       <h3>Skill 安装状态</h3>
-      <p class="muted">日常默认命令是 /fleetgo。会安装 /acp-fleet、/fleet、/fleetgo、/fleetno、/plan-fleet、/rev-fleet 到 ~/.agents/skills、~/.clavue/skills 以及其他宿主 Skill 目录。</p>
+      <p class="muted">日常默认命令是 /ccc。会安装 /cc、/ccc、/cccc、/ccp、/ccr 到 ~/.agents/skills、~/.clavue/skills 以及其他宿主 Skill 目录，并清理指向本仓库的旧 Skill 链接。</p>
       <div class="table-wrap"><table>
         <thead><tr><th>Skill</th><th>目标目录</th><th>状态</th></tr></thead>
         <tbody>
-          ${skills.map((item) => `<tr><td>${item.skill || item.name || "acp-fleet"}</td><td>${item.target}</td><td>${badge(item.state === "missing" ? "missing" : "ready").replace("ready", item.state)}</td></tr>`).join("")}
+          ${skills.map((item) => `<tr><td>${item.skill || item.name || "ccc"}</td><td>${item.target}</td><td>${badge(item.state === "missing" ? "missing" : "ready").replace("ready", item.state)}</td></tr>`).join("")}
         </tbody>
       </table></div>
       <p class="muted">多机复用步骤：每台机器执行同一条 curl 安装命令。默认会安装并启动后台服务；如需跳过，追加 --no-service。本机路径差异只改 ~/.acp-fleet/fleet.local.yaml。</p>
