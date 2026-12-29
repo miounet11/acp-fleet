@@ -1,0 +1,97 @@
+{
+  "overview": {
+    "demo": true,
+    "config": {
+      "routing": {
+        "research": ["gappne", "gappcar"],
+        "coding": ["clavue-acp", "grok-acp", "grok-cli"],
+        "orchestrator": "agy"
+      },
+      "research": {
+        "gappne": {
+          "id": "gappne",
+          "title": "gappne / Neon",
+          "notes": "深度调研、架构设计、方案对抗评审。通过 gemini-app MCP 调用。"
+        },
+        "gappcar": {
+          "id": "gappcar",
+          "title": "gappcar / Carbon",
+          "notes": "并行长上下文调研、UI/交互复审与双模型对抗定稿。"
+        }
+      },
+      "orchestrator": {
+        "title": "AGY 主控层",
+        "notes": "需求澄清、任务切片与 writeScope 隔离、接口契约拍板、跨通道冲突裁决、关键视觉/线上验收与最终交付。"
+      }
+    },
+    "probe": {
+      "hostname": "demo-machine",
+      "platform": "linux",
+      "arch": "x64",
+      "node": "v22.0.0",
+      "git": { "status": "ready", "version": "git version 2.43.0" },
+      "workers": [
+        { "id": "clavue-acp", "status": "ready", "resolvedPath": "/usr/local/bin/clavue-go", "version": "clavue-go 1.0.0" },
+        { "id": "grok-acp", "status": "ready", "resolvedPath": "/home/demo/.grok/bin/grok", "version": "grok 0.2.x" },
+        { "id": "grok-cli", "status": "ready", "resolvedPath": "/home/demo/.grok/bin/grok", "version": "grok 0.2.x" }
+      ]
+    },
+    "metrics": { "runs": 3, "running": 1, "succeeded": 2, "failed": 0, "tasks": 5, "activeWorkers": 1, "scopeViolations": 0 },
+    "recentRuns": [
+      { "id": "run_demo_1", "status": "succeeded", "repo": "/demo/app", "createdAt": "2026-12-29T01:00:00.000Z", "tasks": [{ "id": "auth", "status": "succeeded" }] }
+    ]
+  },
+  "workers": {
+    "workers": [
+      { "id": "clavue-acp", "name": "Clavue ACP", "enabled": true, "kind": "acp-stdio", "command": "clavue-go", "args": ["acp"], "concurrency": 2, "costTier": "medium", "capabilities": ["code", "acp"], "notes": "JSON-RPC 2.0 ACP over stdio" },
+      { "id": "grok-acp", "name": "Grok ACP", "enabled": true, "kind": "acp-stdio", "command": "grok", "args": ["agent", "stdio", "--always-approve"], "concurrency": 2, "costTier": "medium", "capabilities": ["code", "acp"], "notes": "Grok Build ACP" },
+      { "id": "grok-cli", "name": "Grok CLI", "enabled": true, "kind": "cli-json", "command": "grok", "args": ["-p", "--always-approve", "--output-format", "json"], "concurrency": 2, "costTier": "medium", "capabilities": ["code", "json"], "notes": "无头 JSON 输出" },
+      { "id": "claude-code", "name": "Claude Code", "enabled": false, "kind": "cli-json", "command": "claude", "args": ["-p"], "concurrency": 1, "costTier": "high", "capabilities": ["code"], "notes": "模板，默认关闭" }
+    ],
+    "probe": [
+      { "id": "clavue-acp", "status": "ready", "resolvedPath": "/usr/local/bin/clavue-go" },
+      { "id": "grok-acp", "status": "ready", "resolvedPath": "/home/demo/.grok/bin/grok" },
+      { "id": "grok-cli", "status": "ready", "resolvedPath": "/home/demo/.grok/bin/grok" },
+      { "id": "claude-code", "status": "template", "resolvedPath": null }
+    ]
+  },
+  "runs": {
+    "runs": [
+      {
+        "id": "run_demo_1",
+        "status": "succeeded",
+        "repo": "/demo/app",
+        "baseBranch": "main",
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "tasks": [
+          {
+            "id": "auth",
+            "status": "succeeded",
+            "workerId": "grok-cli",
+            "branch": "acp-fleet/run_demo_1/auth",
+            "worktreePath": "~/.acp-fleet/worktrees/run_demo_1/auth",
+            "writeScope": ["src/auth/**"],
+            "scope": { "ok": true, "violations": [] }
+          }
+        ]
+      }
+    ]
+  },
+  "onboarding": {
+    "bootstrap": "git clone <ACP_FLEET_REPO> ~/src/acp-fleet && cd ~/src/acp-fleet && ./scripts/bootstrap.sh",
+    "bootstrapLocal": "./scripts/bootstrap.sh",
+    "ui": "acp-fleet ui --port 4310",
+    "service": "acp-fleet service install",
+    "probe": "acp-fleet probe",
+    "skill": "acp-fleet install-skill",
+    "sync": "acp-fleet sync",
+    "mcp": { "mcpServers": { "acp-fleet": { "command": "acp-fleet", "args": ["mcp"] } } },
+    "skillStatus": {
+      "targets": [
+        { "target": "~/.gemini/antigravity-cli/skills/acp-fleet", "state": "missing" },
+        { "target": "~/.cursor/skills/acp-fleet", "state": "missing" },
+        { "target": "~/.claude/skills/acp-fleet", "state": "missing" }
+      ]
+    }
+  }
+}

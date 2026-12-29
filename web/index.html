@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ACP Fleet 管理面板</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="logo">AF</div>
+          <div>
+            <strong>ACP Fleet</strong>
+            <span>多机算力编排</span>
+          </div>
+        </div>
+        <nav>
+          <button class="nav-btn active" data-view="overview">总览与算力分工矩阵</button>
+          <button class="nav-btn" data-view="workers">ACP 资源池管理</button>
+          <button class="nav-btn" data-view="dispatch">任务调度与 Worktree 监控</button>
+          <button class="nav-btn" data-view="onboarding">快速开启与多机复用</button>
+        </nav>
+        <div class="sidebar-foot">
+          <div id="host-chip" class="chip">检测中…</div>
+          <div id="demo-chip" class="chip muted hidden">演示模式</div>
+        </div>
+      </aside>
+      <main>
+        <header class="topbar">
+          <div>
+            <h1 id="view-title">总览与算力分工矩阵</h1>
+            <p id="view-sub">三层算力：调研评审、ACP 并行编码、AGY 主控。</p>
+          </div>
+          <div class="top-actions">
+            <button id="btn-probe" class="btn">重新探测本机</button>
+            <button id="btn-refresh" class="btn ghost">刷新</button>
+          </div>
+        </header>
+
+        <section id="view-overview" class="view"></section>
+        <section id="view-workers" class="view hidden"></section>
+        <section id="view-dispatch" class="view hidden"></section>
+        <section id="view-onboarding" class="view hidden"></section>
+      </main>
+    </div>
+
+    <div id="modal" class="modal hidden">
+      <div class="modal-card">
+        <h3>添加新 ACP 资源</h3>
+        <form id="add-worker-form" class="form-grid">
+          <label>ID<input name="id" required placeholder="my-acp" /></label>
+          <label>名称<input name="name" placeholder="My ACP" /></label>
+          <label>类型
+            <select name="kind">
+              <option value="acp-stdio">ACP stdio</option>
+              <option value="cli-json">CLI JSON</option>
+            </select>
+          </label>
+          <label>命令<input name="command" required placeholder="my-agent" /></label>
+          <label class="full">参数（空格分隔）<input name="args" placeholder="acp --stdio" /></label>
+          <label>并发<input name="concurrency" type="number" min="1" value="1" /></label>
+          <label>成本层
+            <select name="costTier">
+              <option value="low">low</option>
+              <option value="medium" selected>medium</option>
+              <option value="high">high</option>
+            </select>
+          </label>
+          <div class="full modal-actions">
+            <button type="button" class="btn ghost" id="btn-close-modal">取消</button>
+            <button type="submit" class="btn">写入 fleet.local.yaml</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div id="toast" class="toast hidden"></div>
+    <script src="./app.js"></script>
+  </body>
+</html>

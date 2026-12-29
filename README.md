@@ -1,3 +1,102 @@
-# New repo
+# ACP Fleet
 
-This repo was created by a Cursor cloud agent.
+面向多机复用的 ACP 编排器：用声明式资源池、隔离 `git worktree` 和全局 Skill，把 AGY 主控 Token 留给高杠杆环节。
+
+## 30 秒快速开始
+
+```bash
+git clone <本仓库> ~/src/acp-fleet
+cd ~/src/acp-fleet
+./scripts/bootstrap.sh
+acp-fleet ui
+```
+
+浏览器打开 `http://127.0.0.1:4310`。后台常驻：
+
+```bash
+acp-fleet service install
+```
+
+要求：Node.js 20+、Git。macOS 与 Linux 均可。
+
+## 架构
+
+三层算力：
+
+1. **调研评审层**：`gappne`（Neon）+ `gappcar`（Carbon），经 `gemini-app` MCP 的 `dispatch / followup / status`
+2. **ACP 并行编码层**：`clavue-go acp`、`grok agent stdio --always-approve`、`grok -p --output-format json`
+3. **AGY 主控层**：需求澄清、任务切片与 `writeScope`、契约拍板、冲突裁决、验收与交付
+
+执行层由 `acp-fleet` CLI 和本地 MCP server 承担：分配 worker、创建隔离 worktree、跑 ACP JSON-RPC 2.0 或 CLI JSON、校验 `writeScope`、执行验收命令、写结构化日志。
+
+## 多机复用
+
+每台机器执行同一套 bootstrap。共享策略放在仓库和 `~/.acp-fleet/fleet.yaml`，本机二进制路径与并发只写：
+
+```yaml
+# ~/.acp-fleet/fleet.local.yaml
+workers:
+  grok-acp:
+    command: /Users/lu/.grok/bin/grok
+  grok-cli:
+    command: /Users/lu/.grok/bin/grok
+concurrency:
+  default: 4
+```
+
+更新：
+
+```bash
+acp-fleet sync
+```
+
+`sync` 会拉取仓库、重建、刷新 Skill 链接，并保留 `fleet.local.yaml`。
+
+## 如何新增 ACP worker
+
+1. 在面板「ACP 资源池管理」里添加，或编辑 `fleet.local.yaml`
+2. `kind` 选 `acp-stdio` 或 `cli-json`
+3. `acp-fleet probe` 确认路径与版本
+4. 无需改 Skill；路由矩阵从注册表读取
+
+默认模板（关闭）：`claude-code`、`codex-cli`、`opencode`、`custom-acp`。
+
+## 接入 AGY
+
+1. `acp-fleet install-skill`  
+   会链接到 `~/.gemini/antigravity-cli/skills`、`~/.cursor/skills`、`~/.claude/skills`
+2. 注册 MCP：
+
+```bash
+acp-fleet mcp --print-config
+```
+
+3. 之后主控按 Skill 切片任务，用 `fleet_dispatch` 或 `acp-fleet dispatch` 下发
+
+## 常用命令
+
+```bash
+acp-fleet init
+acp-fleet probe [--json]
+acp-fleet dispatch --manifest task.yaml
+acp-fleet status [runId]
+acp-fleet logs <runId>
+acp-fleet collect <runId> [--merge]
+acp-fleet cleanup [--run <runId>]
+acp-fleet mcp
+acp-fleet ui [--port 4310] [--host 127.0.0.1]
+acp-fleet service install|status|uninstall
+acp-fleet install-skill [--target DIR]
+acp-fleet sync
+```
+
+任务清单必须包含 `writeScope`、验收命令和基线分支。越界改动或验收失败的任务不会进入合并。
+
+## 开发
+
+```bash
+npm install
+npm test
+npm run build
+ACP_FLEET_HOME=/tmp/acp-fleet-dev node dist/cli.js ui
+```

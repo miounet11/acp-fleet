@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { patternMatches, validateWriteScope } from "../dist/writescope.js";
+
+test("writeScope globs accept in-scope files and reject others", () => {
+  assert.equal(patternMatches("src/auth/login.ts", "src/auth/**"), true);
+  assert.equal(patternMatches("src/auth/nested/a.ts", "src/auth/**"), true);
+  assert.equal(patternMatches("src/billing/pay.ts", "src/auth/**"), false);
+  assert.equal(patternMatches("tests/auth/login.test.ts", "tests/auth"), true);
+  assert.equal(patternMatches("README.md", "**"), true);
+
+  const ok = validateWriteScope(
+    [
+      { path: "src/auth/login.ts", status: "M" },
+      { path: "tests/auth/login.test.ts", status: "??" },
+    ],
+    ["src/auth/**", "tests/auth/**"],
+  );
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.violations, []);
+
+  const bad = validateWriteScope(
+    [
+      { path: "src/auth/login.ts", status: "M" },
+      { path: "src/secret.ts", status: "M" },
+    ],
+    ["src/auth/**"],
+  );
+  assert.equal(bad.ok, false);
+  assert.deepEqual(bad.violations, ["src/secret.ts"]);
+});
+
+test("empty writeScope is treated as a violation", () => {
+  const report = validateWriteScope([{ path: "a.ts", status: "M" }], []);
+  assert.equal(report.ok, false);
+});

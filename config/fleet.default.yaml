@@ -1,0 +1,196 @@
+version: 1
+homeHint: ~/.acp-fleet
+
+concurrency:
+  default: 3
+  max: 8
+
+timeouts:
+  probeMs: 8000
+  taskMs: 1800000
+  verifyMs: 600000
+  killGraceMs: 4000
+
+ui:
+  host: 127.0.0.1
+  port: 4310
+
+routing:
+  research:
+    - gappne
+    - gappcar
+  coding:
+    - clavue-acp
+    - grok-acp
+    - grok-cli
+  orchestrator: agy
+
+research:
+  gappne:
+    id: gappne
+    name: Neon
+    title: gappne / Neon
+    tier: research
+    kind: mcp-research
+    mcp: gemini-app
+    model: neon
+    tools: [dispatch, followup, status]
+    costTier: low
+    capabilities: [research, architecture, adversarial-review, web]
+    enabled: true
+    notes: 深度调研、架构设计、方案对抗评审。通过 gemini-app MCP 的 dispatch / followup / status 调用，不消耗 AGY 额度。
+  gappcar:
+    id: gappcar
+    name: Carbon
+    title: gappcar / Carbon
+    tier: research
+    kind: mcp-research
+    mcp: gemini-app
+    model: carbon
+    tools: [dispatch, followup, status]
+    costTier: low
+    capabilities: [research, architecture, adversarial-review, critique]
+    enabled: true
+    notes: 与 Neon 并行跑长上下文调研、UI/交互复审与双模型对抗定稿。
+
+orchestrator:
+  id: agy
+  name: AGY
+  title: AGY 主控层
+  tier: orchestrator
+  costTier: high
+  capabilities:
+    - requirement-clarification
+    - task-slicing
+    - writescope-isolation
+    - contract-approval
+    - conflict-resolution
+    - visual-acceptance
+    - final-delivery
+  notes: 仅保留最高杠杆环节。避免在普通重体力编码或批量迭代时拉起高耗 AGY 原生多 worker。
+
+workers:
+  clavue-acp:
+    id: clavue-acp
+    name: Clavue ACP
+    enabled: true
+    kind: acp-stdio
+    tier: coding
+    costTier: medium
+    command: clavue-go
+    args: [acp]
+    protocol: jsonrpc-2.0
+    protocolVersion: 1
+    concurrency: 2
+    alwaysApprove: true
+    versionArgs: [--version]
+    capabilities: [code, refactor, test, parallel, acp]
+    notes: clavue-go acp，JSON-RPC 2.0 ACP over stdio。适合多线程并行编码。
+
+  grok-acp:
+    id: grok-acp
+    name: Grok ACP
+    enabled: true
+    kind: acp-stdio
+    tier: coding
+    costTier: medium
+    command: grok
+    args: [agent, stdio, --always-approve]
+    protocol: jsonrpc-2.0
+    protocolVersion: 1
+    concurrency: 2
+    alwaysApprove: true
+    versionArgs: [--version]
+    sessionMeta:
+      yoloMode: true
+    capabilities: [code, refactor, test, parallel, acp]
+    notes: Grok Build ACP。官方文档亦支持 grok agent --always-approve stdio，可在 fleet.local.yaml 覆盖 args。
+
+  grok-cli:
+    id: grok-cli
+    name: Grok CLI
+    enabled: true
+    kind: cli-json
+    tier: coding
+    costTier: medium
+    command: grok
+    args: [-p, --always-approve, --output-format, json]
+    promptMode: flag
+    promptFlag: -p
+    worktreeFlag: -w
+    fleetManagesWorktree: true
+    concurrency: 2
+    versionArgs: [--version]
+    capabilities: [code, refactor, test, worktree, json]
+    notes: 无头 JSON 输出。Fleet 已创建隔离 worktree 时不再叠加 -w，避免嵌套 worktree。
+
+  claude-code:
+    id: claude-code
+    name: Claude Code
+    enabled: false
+    kind: cli-json
+    tier: coding
+    costTier: high
+    command: claude
+    args: [-p, --output-format, json, --dangerously-skip-permissions]
+    promptMode: flag
+    promptFlag: -p
+    fleetManagesWorktree: true
+    concurrency: 1
+    versionArgs: [--version]
+    capabilities: [code, refactor, test]
+    template: true
+    notes: 扩展模板，默认关闭。probe 到本机二进制后再启用。
+
+  codex-cli:
+    id: codex-cli
+    name: Codex CLI
+    enabled: false
+    kind: cli-json
+    tier: coding
+    costTier: medium
+    command: codex
+    args: [exec, --json]
+    promptMode: trailing
+    fleetManagesWorktree: true
+    concurrency: 1
+    versionArgs: [--version]
+    capabilities: [code, refactor, test]
+    template: true
+    notes: 扩展模板，默认关闭。
+
+  opencode:
+    id: opencode
+    name: OpenCode
+    enabled: false
+    kind: acp-stdio
+    tier: coding
+    costTier: medium
+    command: opencode
+    args: [acp]
+    protocol: jsonrpc-2.0
+    protocolVersion: 1
+    concurrency: 1
+    alwaysApprove: true
+    versionArgs: [--version]
+    capabilities: [code, refactor, test, acp]
+    template: true
+    notes: 扩展模板，默认关闭。确认本机 `opencode acp` 可用后再启用。
+
+  custom-acp:
+    id: custom-acp
+    name: Custom ACP
+    enabled: false
+    kind: acp-stdio
+    tier: coding
+    costTier: medium
+    command: ""
+    args: []
+    protocol: jsonrpc-2.0
+    protocolVersion: 1
+    concurrency: 1
+    alwaysApprove: true
+    versionArgs: [--version]
+    capabilities: [code, acp]
+    template: true
+    notes: 自定义 ACP stdio agent 模板。在 fleet.local.yaml 填写 command/args 后启用。

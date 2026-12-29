@@ -1,0 +1,57 @@
+# ACP Fleet 参考
+
+## 配置位置
+
+- 仓库默认：`config/fleet.default.yaml`
+- 运行时共享：`~/.acp-fleet/fleet.yaml`
+- 机器本地：`~/.acp-fleet/fleet.local.yaml`（`sync` 永不覆盖）
+- 运行日志：`~/.acp-fleet/runs/<runId>/`
+
+合并顺序：default → fleet.yaml → fleet.local.yaml。对象深合并，数组整体替换。
+
+## 新增 ACP worker
+
+只改本地覆盖，例如：
+
+```yaml
+workers:
+  my-acp:
+    id: my-acp
+    name: My ACP
+    enabled: true
+    kind: acp-stdio
+    command: /opt/my-agent
+    args: [acp]
+    concurrency: 1
+    capabilities: [code, acp]
+```
+
+或在面板「添加新 ACP 资源」。
+
+## MCP 工具
+
+- `fleet_probe`
+- `fleet_list_workers`
+- `fleet_dispatch`
+- `fleet_status`
+- `fleet_collect`
+- `fleet_cleanup`
+
+注册：
+
+```json
+{
+  "mcpServers": {
+    "acp-fleet": {
+      "command": "acp-fleet",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+## writeScope
+
+- 支持 `*`、`**`、目录前缀和普通 glob
+- 空 `writeScope` 直接拒绝派发
+- ACP `fs/write_text_file` 与任务结束后的 git 变更都会校验
