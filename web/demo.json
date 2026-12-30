@@ -75,12 +75,37 @@
         "createdAt": "2026-12-29T01:00:00.000Z",
         "tasks": [
           {
+            "id": "spec",
+            "status": "succeeded",
+            "workerId": "gappne-mcp",
+            "wave": 0,
+            "dependsOn": [],
+            "branch": "acp-fleet/run_demo_1/spec",
+            "worktreePath": "~/.acp-fleet/worktrees/run_demo_1/spec",
+            "writeScope": ["docs/**"],
+            "scope": { "ok": true, "violations": [] }
+          },
+          {
             "id": "auth",
             "status": "succeeded",
-            "workerId": "grok-cli",
+            "workerId": "clavue-main",
+            "wave": 1,
+            "dependsOn": ["spec"],
             "branch": "acp-fleet/run_demo_1/auth",
             "worktreePath": "~/.acp-fleet/worktrees/run_demo_1/auth",
             "writeScope": ["src/auth/**"],
+            "scope": { "ok": true, "violations": [] }
+          },
+          {
+            "id": "review",
+            "status": "blocked",
+            "workerId": "gappcar-mcp",
+            "wave": 2,
+            "dependsOn": ["auth"],
+            "blockedBy": "auth",
+            "branch": "",
+            "worktreePath": "",
+            "writeScope": ["docs/**"],
             "scope": { "ok": true, "violations": [] }
           }
         ]

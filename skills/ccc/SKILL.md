@@ -24,6 +24,33 @@ description: 日常默认万金油。先低成本探仓切片，范围不清时�
 
 每个任务必须有 `writeScope`、`verifyCommand`、`fallbackWorkerId`。Verify → Revise 最多 2 轮。
 
+跨模型接力用 `depends_on` 声明 DAG：
+
+```yaml
+tasks:
+  - id: spec
+    worker: gappne-mcp
+    writeScope: ["docs/**"]
+    prompt: 写出接口契约与切片
+  - id: auth
+    worker: clavue-main
+    depends_on: [spec]
+    writeScope: ["src/auth/**"]
+    prompt: 按上游契约实现登录
+  - id: billing
+    worker: grok-main
+    depends_on: [spec]
+    writeScope: ["src/billing/**"]
+    prompt: 按上游契约实现计费
+  - id: review
+    worker: claude-code
+    depends_on: [auth, billing]
+    writeScope: ["docs/**"]
+    prompt: 对照 diff 做交叉审查
+```
+
+无未满足依赖的任务立即并行启动。上游通过后自动把 `upstreamResults` 交给下游。上游在 Verify → Revise 和 fallback 之后仍失败或超时，下游记为 `blocked`。`acp-fleet resume` 会先重跑失败上游，通过后再按拓扑顺序解锁下游。
+
 ## 熔断
 
 - 超过 2 轮仍失败，或出现跨层、并发问题：升级到 Main fallback

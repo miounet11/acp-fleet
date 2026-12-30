@@ -19,14 +19,27 @@ const TOOLS = [
   },
   {
     name: "fleet_dispatch",
-    description: "Dispatch one or more isolated worktree tasks from a manifest.",
+    description: "Dispatch isolated worktree tasks from a manifest. Tasks may declare dependsOn or depends_on for DAG wave execution.",
     inputSchema: {
       type: "object",
       properties: {
         repo: { type: "string" },
         baseBranch: { type: "string" },
         concurrency: { type: "number" },
-        tasks: { type: "array" },
+        tasks: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              worker: { type: "string" },
+              prompt: { type: "string" },
+              writeScope: { type: "array", items: { type: "string" } },
+              dependsOn: { type: "array", items: { type: "string" } },
+              depends_on: { type: "array", items: { type: "string" } },
+            },
+          },
+        },
       },
       required: ["repo", "tasks"],
     },

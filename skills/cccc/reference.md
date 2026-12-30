@@ -80,7 +80,7 @@ acp-fleet setup --with mcp-hosts
 
 - `fleet_probe`
 - `fleet_list_workers`
-- `fleet_dispatch`
+- `fleet_dispatch`（任务可带 `dependsOn` / `depends_on`）
 - `fleet_resume`
 - `fleet_status`
 - `fleet_collect`
@@ -104,3 +104,10 @@ acp-fleet setup --with mcp-hosts
 - 支持 `*`、`**`、目录前缀和普通 glob
 - 空 `writeScope` 直接拒绝派发
 - ACP `fs/write_text_file` 与任务结束后的 git 变更都会校验
+
+## depends_on
+
+- `dependsOn` 与 `depends_on` 都会规范化成任务依赖
+- 循环依赖、未知依赖和重复 id 会在创建 worktree 之前失败
+- `state.json` 记录 `dependsOn`、`wave`、`blockedBy`
+- 上游通过后，下游上下文会注入 `upstreamResults`

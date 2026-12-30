@@ -107,10 +107,37 @@ v3 把 ACP Fleet 做成一键多机 **Dev Matrix**：先装机接线，再按 Ne
 
 统一任务契约：
 
-- 输入：`taskId`、`goal`、`context`、`writeScope`、`verifyCommand`、`continuationId`、`revisionFeedback`、`maxRevisions`、`fallbackWorkerId`
+- 输入：`taskId`、`goal`、`context`、`writeScope`、`verifyCommand`、`continuationId`、`revisionFeedback`、`maxRevisions`、`fallbackWorkerId`、`dependsOn` / `depends_on`
 - 输出：`status`（`passed` / `needs_revision` / `failed` / `timeout`）、`summary`、`diffSummary`、`verification`、`continuationId`、`metrics`
 
-每个 run 把状态机写到 `~/.acp-fleet/runs/<runId>/state.json`。worker 结束后先校验 `writeScope` 再跑验收；失败则在同一 worktree 自动修订，默认最多 2 次。主节点耗尽重试或不可用时，可升级到 `fallbackWorkerId`。中断后执行 `acp-fleet resume <runId>`。
+每个 run 把状态机写到 `~/.acp-fleet/runs/<runId>/state.json`，其中包含 `dependsOn`、`wave` 和 `blockedBy`。worker 结束后先校验 `writeScope` 再跑验收；失败则在同一 worktree 自动修订，默认最多 2 次。主节点耗尽重试或不可用时，可升级到 `fallbackWorkerId`。中断后执行 `acp-fleet resume <runId>`。
+
+跨模型 DAG 用 `depends_on` 声明接力波次，覆盖 `gappne` / `gappcar`、`clavue-5.6` / `clavue-5.6-flash`、`grok-4.7` / `grok-4.7-build-fast`、`claude-code`、`codex`、`cursor-agent` 和 `bot-http`：
+
+```yaml
+tasks:
+  - id: spec
+    worker: gappne-mcp
+    writeScope: ["docs/**"]
+    prompt: 调研并写出接口契约
+  - id: auth
+    worker: clavue-main
+    depends_on: [spec]
+    writeScope: ["src/auth/**"]
+    prompt: 按上游契约实现登录
+  - id: billing
+    worker: grok-main
+    depends_on: [spec]
+    writeScope: ["src/billing/**"]
+    prompt: 按上游契约实现计费
+  - id: review
+    worker: claude-code
+    depends_on: [auth, billing]
+    writeScope: ["docs/**"]
+    prompt: 交叉审查上游 diff
+```
+
+派发前会检查重复 id、未知依赖和循环依赖。无未满足依赖的任务立即并行，并遵守每个 worker 的 `maxConcurrency`。上游全部通过后，下游自动收到紧凑的 `upstreamResults`。上游在 Verify → Revise 与 fallback 之后仍 `failed` 或 `timeout` 时，传递下游标记为 `blocked`。`acp-fleet resume`、`fleet_resume` 和面板续跑会先重跑失败上游，通过后再按拓扑顺序解锁并执行原先被阻塞的下游。
 
 ## 多机复用
 

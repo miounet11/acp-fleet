@@ -11,7 +11,7 @@ const state = {
 const titles = {
   overview: ["总览与算力分工矩阵", "一键装机、六宿主接线，以及调研 / 编码 / 主控三层算力。"],
   workers: ["ACP 资源池管理", "探测本机二进制、调整并发与路径，新增资源只写本地覆盖配置。"],
-  dispatch: ["任务调度与 Worktree 监控", "按 writeScope 隔离并行任务，查看日志、合规状态并清理 worktree。"],
+  dispatch: ["任务调度与 Worktree 监控", "按 dependsOn 波次和 writeScope 隔离执行任务，查看日志、阻塞状态并清理 worktree。"],
   onboarding: ["快速开启与多机复用", "一条无需密码的命令即可在任意 macOS / Linux 机器安装并复用。"],
 };
 
@@ -56,8 +56,17 @@ function badge(status) {
     scope_violation: "bad",
     verify_failed: "bad",
     timeout: "bad",
+    blocked: "warn",
+    queued: "info",
   };
   return `<span class="badge ${map[status] || ""}">${status}</span>`;
+}
+
+function renderTaskSummary(task) {
+  const deps = (task.dependsOn || []).map((id) => `<span class="tag">dependsOn ${id}</span>`).join("");
+  const wave = task.wave === undefined || task.wave === null ? "" : `<span class="badge info">wave ${task.wave}</span>`;
+  const blocked = task.blockedBy ? `<span class="tag warn">blockedBy ${task.blockedBy}</span>` : "";
+  return `<div class="task-meta"><strong>${task.id}</strong>${badge(task.status)}${wave}${deps}${blocked}<span class="muted">rev ${task.revisionCount ?? 0}/${task.maxRevisions ?? 2}</span></div>`;
 }
 
 function copyText(text) {
@@ -284,7 +293,7 @@ function renderDispatch() {
               <td>${run.id}</td>
               <td>${badge(run.status)}</td>
               <td>${run.repo}</td>
-              <td>${(run.tasks || []).map((task) => `${task.id}:${task.status} · rev ${task.revisionCount ?? 0}/${task.maxRevisions ?? 2}`).join(", ")}</td>
+              <td>${(run.tasks || []).map((task) => renderTaskSummary(task)).join("")}</td>
               <td>${scopeOk ? badge("succeeded").replace("succeeded", "合规") : badge("scope_violation").replace("scope_violation", "越界")}</td>
               <td>
                 <button class="btn small" data-resume="${run.id}">断点续跑 / 重试</button>
@@ -337,6 +346,10 @@ function renderDispatch() {
         const timeline = (runDetail.tasks || []).map((task) => ({
           id: task.id,
           status: task.status,
+          wave: task.wave ?? runDetail.state?.tasks?.[task.id]?.wave,
+          dependsOn: task.dependsOn || runDetail.state?.tasks?.[task.id]?.dependsOn || [],
+          blockedBy: task.blockedBy || runDetail.state?.tasks?.[task.id]?.blockedBy,
+          upstreamResults: task.upstreamResults || runDetail.state?.tasks?.[task.id]?.upstreamResults || [],
           revisionCount: task.revisionCount ?? 0,
           continuationId: task.continuationId,
           attempts: task.attempts || runDetail.state?.tasks?.[task.id]?.attempts || [],

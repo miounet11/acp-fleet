@@ -30,7 +30,7 @@ description: 完整 Dev Matrix 编排说明。覆盖装机、探测、派发、�
 
 1. **主控澄清与切片**：确认目标、基线分支、`writeScope`、验收命令。本机未就绪时先跑 `acp-fleet setup --all --dry-run`，再 `acp-fleet setup --all`
 2. **GeminiDock 调研评审**：`gappne` / Neon、`gappcar` / Carbon、`gapphy` / Hydrogen，经 `gemini-app` MCP 的 `dispatch` / `followup` / `status`
-3. **ACP Fleet 并行编码**：按四档路由派发，自动 Verify → Revise，失败后按 `fallbackWorkerId` 升级
+3. **ACP Fleet 并行编码**：按四档路由派发，自动 Verify → Revise，失败后按 `fallbackWorkerId` 升级。多阶段任务用 `depends_on` 组成 DAG 波次
 4. **交叉审查与委托**：合并前走 `/ccr`。云端、跨机、浏览器任务交给 `grok-bot`；macOS 桌面任务可走 `muse-bridge`
 
 ## 强制任务切片契约
@@ -41,13 +41,27 @@ description: 完整 Dev Matrix 编排说明。覆盖装机、探测、派发、�
 repo: /path/to/repo
 baseBranch: main
 tasks:
+  - id: spec
+    worker: gappne-mcp
+    writeScope: ["docs/**"]
+    verify: ["test -f docs/auth-spec.md"]
+    prompt: 调研并写出登录接口契约
   - id: auth-api
     worker: clavue-main
     fallbackWorkerId: grok-main
+    depends_on: [spec]
     writeScope: ["src/auth/**", "tests/auth/**"]
     verify: ["npm test -- auth"]
     prompt: 按已批准接口实现登录与会话刷新
+  - id: review
+    worker: claude-code
+    depends_on: [auth-api]
+    writeScope: ["docs/**"]
+    verify: ["test -f docs/auth-review.md"]
+    prompt: 对照上游 diff 做交叉审查
 ```
+
+`dependsOn` 与 `depends_on` 等价。调度器按波次执行：无依赖任务立即并行，上游通过后注入 `upstreamResults`（taskId、workerId、summary、diffSummary、branch）。上游失败或超时后，传递下游标记 `blocked` 并记录 `blockedBy`。`resume` 会重跑失败上游，通过后自动解锁下游。
 
 ## 调度与运维
 

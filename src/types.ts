@@ -148,6 +148,14 @@ export interface MachineProbe {
   probedAt: string;
 }
 
+export interface UpstreamResult {
+  taskId: string;
+  workerId: string;
+  summary: string;
+  diffSummary: string;
+  branch: string;
+}
+
 export interface TaskManifest {
   id: string;
   worker?: string;
@@ -163,6 +171,9 @@ export interface TaskManifest {
   revisionFeedback?: string;
   maxRevisions?: number;
   fallbackWorkerId?: string;
+  dependsOn?: string[];
+  depends_on?: string[];
+  upstreamResults?: UpstreamResult[];
 }
 
 export interface NodeTaskInput {
@@ -227,6 +238,10 @@ export interface TaskState {
   worktreePath?: string;
   branch?: string;
   attempts: AttemptRecord[];
+  dependsOn?: string[];
+  wave?: number;
+  blockedBy?: string;
+  upstreamResults?: UpstreamResult[];
 }
 
 export interface RunState {
@@ -255,7 +270,8 @@ export type TaskStatus =
   | "timeout"
   | "scope_violation"
   | "verify_failed"
-  | "cancelled";
+  | "cancelled"
+  | "blocked";
 
 export type RunStatus = "queued" | "running" | "succeeded" | "failed" | "partial" | "cancelled";
 
@@ -305,6 +321,10 @@ export interface TaskRecord {
   fallbackWorkerId?: string;
   attempts?: AttemptRecord[];
   nodeStatus?: NodeResultStatus;
+  dependsOn?: string[];
+  wave?: number;
+  blockedBy?: string;
+  upstreamResults?: UpstreamResult[];
 }
 
 export interface RunRecord {

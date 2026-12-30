@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import YAML from "yaml";
 import { loadFleetConfig, resolveWorker } from "./config.js";
+import { computeWaves, findBlocker, normalizeDependsOn, validateDag } from "./dag.js";
 import { getAdapterForWorker } from "./nodes/registry.js";
 import { buildNodePrompt } from "./nodes/prompt.js";
 import { fleetHome, runDir } from "./paths.js";
@@ -18,10 +19,11 @@ import type {
   TaskManifest,
   TaskRecord,
   TaskStatus,
+  UpstreamResult,
   VerifyResult,
   WorkerConfig,
 } from "./types.js";
-import { clip, makeId, mapPool, nowIso, readText, runCommand, which, writeText } from "./util.js";
+import { clip, makeId, nowIso, readText, runCommand, which, writeText } from "./util.js";
 import { diffPatch, ensureWorktree, listChangedFiles, resolveBaseBranch } from "./worktree.js";
 import { validateWriteScope } from "./writescope.js";
 
@@ -66,8 +68,10 @@ export function normalizeManifest(input: unknown): DispatchManifest {
       revisionFeedback: task.revisionFeedback ? String(task.revisionFeedback) : undefined,
       maxRevisions: task.maxRevisions !== undefined ? Number(task.maxRevisions) : undefined,
       fallbackWorkerId: task.fallbackWorkerId ? String(task.fallbackWorkerId) : undefined,
+      dependsOn: normalizeDependsOn(task),
     };
   });
+  validateDag(tasks);
   return {
     repo: path.resolve(repo),
     baseBranch: raw.baseBranch ? String(raw.baseBranch) : undefined,
@@ -100,6 +104,173 @@ function finalRunStatus(tasks: TaskRecord[]): RunStatus {
   if (tasks.every((task) => task.status === "succeeded")) return "succeeded";
   if (tasks.every((task) => task.status !== "succeeded")) return "failed";
   return "partial";
+}
+
+function statusMap(run: RunRecord): Record<string, string> {
+  return Object.fromEntries(run.tasks.map((task) => [task.id, task.status]));
+}
+
+function blockedByMap(run: RunRecord): Record<string, string | undefined> {
+  return Object.fromEntries(run.tasks.map((task) => [task.id, task.blockedBy]));
+}
+
+function buildUpstreamResults(task: TaskManifest, run: RunRecord): UpstreamResult[] {
+  return (task.dependsOn ?? []).map((depId) => {
+    const upstream = run.tasks.find((item) => item.id === depId);
+    const lastAttempt = upstream?.attempts?.[upstream.attempts.length - 1];
+    return {
+      taskId: depId,
+      workerId: upstream?.workerId ?? "",
+      summary: clip(upstream?.output ?? "", 1200),
+      diffSummary: clip(lastAttempt?.diffSummary ?? "", 1200),
+      branch: upstream?.branch ?? "",
+    };
+  });
+}
+
+function withUpstreamHandoff(task: TaskManifest, run: RunRecord): TaskManifest {
+  const upstreamResults = buildUpstreamResults(task, run);
+  if (upstreamResults.length === 0) return { ...task, dependsOn: task.dependsOn ?? [] };
+  const handoff = `upstreamResults:\n${JSON.stringify(upstreamResults, null, 2)}`;
+  return {
+    ...task,
+    dependsOn: task.dependsOn ?? [],
+    upstreamResults,
+    context: [task.context, handoff].filter(Boolean).join("\n\n"),
+  };
+}
+
+function persistDagFields(run: RunRecord, manifest: DispatchManifest, home: string): void {
+  const waves = computeWaves(manifest.tasks);
+  const state = loadState(run.id, home);
+  for (const task of manifest.tasks) {
+    const dependsOn = task.dependsOn ?? [];
+    const wave = waves[task.id] ?? 0;
+    updateTask(run, task.id, { dependsOn, wave }, home);
+    updateTaskState(state, task.id, { dependsOn, wave }, home);
+  }
+}
+
+function syncBlockedTasks(run: RunRecord, manifest: DispatchManifest, home: string): void {
+  const state = loadState(run.id, home);
+  for (const task of manifest.tasks) {
+    const record = run.tasks.find((item) => item.id === task.id);
+    if (!record || record.status === "succeeded" || record.status === "running") continue;
+    const blocker = findBlocker(task, statusMap(run), blockedByMap(run));
+    if (blocker) {
+      if (record.status !== "blocked" || record.blockedBy !== blocker) {
+        updateTask(
+          run,
+          task.id,
+          {
+            status: "blocked",
+            blockedBy: blocker,
+            error: `blocked by ${blocker}`,
+          },
+          home,
+        );
+        updateTaskState(state, task.id, { status: "blocked", blockedBy: blocker }, home);
+      }
+      continue;
+    }
+    if (record.status === "blocked") {
+      updateTask(run, task.id, { status: "queued", blockedBy: undefined, error: undefined }, home);
+      updateTaskState(state, task.id, { status: "queued", blockedBy: undefined }, home);
+    }
+  }
+}
+
+function workerConcurrencyLimit(config: FleetConfig, workerId: string): number {
+  try {
+    const worker = resolveWorker(config, workerId || undefined);
+    return Math.max(1, worker.maxConcurrency ?? worker.concurrency ?? 1);
+  } catch {
+    return 1;
+  }
+}
+
+function resolveTaskWorkerId(config: FleetConfig, task: TaskManifest, record?: TaskRecord): string {
+  try {
+    return resolveWorker(config, record?.workerId || task.worker).id;
+  } catch {
+    return record?.workerId || task.worker || "";
+  }
+}
+
+async function runDagScheduler(
+  run: RunRecord,
+  manifest: DispatchManifest,
+  config: FleetConfig,
+  home: string,
+  resume: boolean,
+): Promise<void> {
+  persistDagFields(run, manifest, home);
+  const globalLimit = Math.max(1, run.concurrency || config.concurrency.default);
+  const inflight = new Map<string, Promise<void>>();
+  const attempted = new Set<string>();
+
+  const canLaunch = (task: TaskManifest): boolean => {
+    const record = run.tasks.find((item) => item.id === task.id);
+    if (!record || inflight.has(task.id) || attempted.has(task.id)) return false;
+    if (record.status === "succeeded" || record.status === "blocked") return false;
+    if (record.status === "running" && !resume) return false;
+    if (!resume && record.status !== "queued") return false;
+    return (task.dependsOn ?? []).every((dep) => statusMap(run)[dep] === "succeeded");
+  };
+
+  while (true) {
+    syncBlockedTasks(run, manifest, home);
+
+    const runningByWorker = new Map<string, number>();
+    for (const taskId of inflight.keys()) {
+      const record = run.tasks.find((item) => item.id === taskId);
+      const manifestTask = manifest.tasks.find((item) => item.id === taskId);
+      const workerId = record?.workerId || manifestTask?.worker || "";
+      runningByWorker.set(workerId, (runningByWorker.get(workerId) ?? 0) + 1);
+    }
+
+    for (const task of manifest.tasks) {
+      if (inflight.size >= globalLimit) break;
+      if (!canLaunch(task)) continue;
+      const record = run.tasks.find((item) => item.id === task.id);
+      const workerId = resolveTaskWorkerId(config, task, record);
+      const used = runningByWorker.get(workerId) ?? 0;
+      if (used >= workerConcurrencyLimit(config, workerId)) continue;
+
+      const handoffTask = withUpstreamHandoff(task, run);
+      updateTask(
+        run,
+        task.id,
+        {
+          status: "running",
+          workerId,
+          dependsOn: task.dependsOn ?? [],
+          upstreamResults: handoffTask.upstreamResults,
+          blockedBy: undefined,
+          error: undefined,
+        },
+        home,
+      );
+      runningByWorker.set(workerId, used + 1);
+      attempted.add(task.id);
+      const promise = executeTask(run, handoffTask, config, home, resume)
+        .then(() => undefined)
+        .finally(() => {
+          inflight.delete(task.id);
+        });
+      inflight.set(task.id, promise);
+    }
+
+    if (inflight.size === 0) {
+      syncBlockedTasks(run, manifest, home);
+      break;
+    }
+
+    await Promise.race([...inflight.values()]);
+  }
+
+  await Promise.all([...inflight.values()]);
+  syncBlockedTasks(run, manifest, home);
 }
 
 async function runVerify(cwd: string, commands: string[], timeoutMs: number): Promise<VerifyResult[]> {
@@ -157,10 +328,15 @@ function buildFeedback(options: {
 }
 
 function persistPlan(state: RunState, taskId: string, step: string, home: string): void {
-  state.previousStep = state.nextStep;
-  state.nextStep = step;
-  state.plan = [...state.plan.filter((item) => item !== taskId), taskId];
-  saveState(state, home);
+  const latest = tryLoadState(state.runId, home) ?? state;
+  latest.previousStep = latest.nextStep;
+  latest.nextStep = step;
+  latest.plan = [...latest.plan.filter((item) => item !== taskId), taskId];
+  saveState(latest, home);
+  state.previousStep = latest.previousStep;
+  state.nextStep = latest.nextStep;
+  state.plan = latest.plan;
+  state.tasks = latest.tasks;
 }
 
 async function executeTask(
@@ -432,6 +608,7 @@ function createInitialState(run: RunRecord, manifest: DispatchManifest, config: 
       activeWorkerId: workerId,
       fallbackWorkerId,
       attempts: [],
+      dependsOn: task.dependsOn ?? [],
     };
   }
   return {
@@ -446,9 +623,10 @@ function createInitialState(run: RunRecord, manifest: DispatchManifest, config: 
 }
 
 export async function dispatchManifest(
-  manifest: DispatchManifest,
+  manifestInput: DispatchManifest | unknown,
   options: { home?: string; config?: FleetConfig; runId?: string } = {},
 ): Promise<RunRecord> {
+  const manifest = normalizeManifest(manifestInput);
   const home = options.home ?? fleetHome();
   const config = options.config ?? loadFleetConfig(home);
   if (!fs.existsSync(manifest.repo)) throw new Error(`repo 不存在: ${manifest.repo}`);
@@ -461,6 +639,7 @@ export async function dispatchManifest(
     config.concurrency.max,
   );
   const runId = options.runId ?? makeId("run");
+  const waves = computeWaves(manifest.tasks);
   const run: RunRecord = {
     id: runId,
     status: "running",
@@ -484,13 +663,15 @@ export async function dispatchManifest(
       fallbackWorkerId: task.fallbackWorkerId,
       revisionCount: 0,
       attempts: [],
+      dependsOn: task.dependsOn ?? [],
+      wave: waves[task.id] ?? 0,
     })),
   };
   saveRun(run, home);
   writeText(path.join(runDir(runId, home), "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   saveState(createInitialState(run, manifest, config), home);
 
-  await mapPool(manifest.tasks, concurrency, async (task) => executeTask(run, task, config, home, false));
+  await runDagScheduler(run, manifest, config, home, false);
   run.status = finalRunStatus(run.tasks);
   run.finishedAt = nowIso();
   saveRun(run, home);
@@ -516,20 +697,15 @@ export async function resumeRun(runId: string, options: { home?: string; config?
   run.finishedAt = undefined;
   saveRun(run, home);
 
-  const pending = manifest.tasks.filter((task) => {
-    const record = run.tasks.find((item) => item.id === task.id);
-    return !record || record.status !== "succeeded";
-  });
-  await mapPool(pending, run.concurrency || config.concurrency.default, async (task) =>
-    executeTask(run, task, config, home, true),
-  );
+  await runDagScheduler(run, manifest, config, home, true);
   run.status = finalRunStatus(run.tasks);
   run.finishedAt = nowIso();
   saveRun(run, home);
-  state.status = run.status;
-  state.previousStep = "resume";
-  state.nextStep = run.status === "succeeded" ? null : "resume";
-  saveState(state, home);
+  const latest = loadState(runId, home);
+  latest.status = run.status;
+  latest.previousStep = "resume";
+  latest.nextStep = run.status === "succeeded" ? null : "resume";
+  saveState(latest, home);
   return run;
 }
 
