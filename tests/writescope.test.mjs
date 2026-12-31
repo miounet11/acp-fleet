@@ -34,3 +34,24 @@ test("empty writeScope is treated as a violation", () => {
   const report = validateWriteScope([{ path: "a.ts", status: "M" }], []);
   assert.equal(report.ok, false);
 });
+
+test("writeScope ignores common cache directories and keeps source files strict", () => {
+  const report = validateWriteScope(
+    [
+      { path: "src/app.ts", status: "M" },
+      { path: ".pnpm-store/index", status: "??" },
+      { path: "lib/__pycache__/app.cpython-312.pyc", status: "??" },
+    ],
+    ["src/**"],
+  );
+  assert.equal(report.ok, true);
+  const leaked = validateWriteScope(
+    [
+      { path: "src/app.ts", status: "M" },
+      { path: "README.md", status: "M" },
+    ],
+    ["src/**"],
+  );
+  assert.equal(leaked.ok, false);
+  assert.deepEqual(leaked.violations, ["README.md"]);
+});

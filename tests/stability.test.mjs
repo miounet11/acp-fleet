@@ -7,7 +7,6 @@ import { tripCooldown } from "../dist/cooldown.js";
 import { ensureRuntimeConfig, loadFleetConfig } from "../dist/config.js";
 import { dispatchManifest } from "../dist/dispatch.js";
 import { proxyLaunchdPlist, proxySystemdUnit } from "../dist/domain.js";
-import { writeInstallState } from "../dist/init.js";
 import { probeMachine } from "../dist/probe.js";
 import { reconcileStaleRuns, STALE_PID_REASON } from "../dist/reconcile.js";
 import { loadRun, saveRun } from "../dist/runs.js";
@@ -65,7 +64,7 @@ test("syncFleet ignores a bogus repoPath that is missing package.json", async ()
   const bogus = path.join(home, "Applications", "imux.app", "Contents", "Resources", "acp-fleet");
   fs.mkdirSync(bogus, { recursive: true });
   fs.writeFileSync(path.join(bogus, "README.md"), "bundled decoy\n");
-  writeInstallState({ repoPath: bogus }, home);
+  fs.writeFileSync(path.join(home, "install.json"), `${JSON.stringify({ repoPath: bogus, installedAt: new Date().toISOString(), skillTargets: [], version: "0.1.0" }, null, 2)}\n`);
   fs.writeFileSync(path.join(home, "install-state.json"), `${JSON.stringify({ repoPath: bogus }, null, 2)}\n`);
 
   const resolved = resolveRepoPathForSync(home);

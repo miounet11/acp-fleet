@@ -15,6 +15,10 @@ ui:
   host: 127.0.0.1
   port: 4310
 
+cooldown:
+  shareProviderGroup: true
+  durationMs: 900000
+
 routing:
   research:
     - gappne

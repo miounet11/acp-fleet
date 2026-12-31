@@ -1,6 +1,13 @@
 import fs from "node:fs";
+import path from "node:path";
 import { ensureRuntimeConfig, loadFleetConfig } from "./config.js";
-import { fleetPaths, packageRoot } from "./paths.js";
+import {
+  defaultSourceCheckoutPath,
+  fleetPaths,
+  isBundledAppCopy,
+  isPrimarySourceCheckout,
+  packageRoot,
+} from "./paths.js";
 import type { InstallState } from "./types.js";
 import { nowIso, writeJson } from "./util.js";
 
@@ -10,10 +17,21 @@ export function readInstallState(home?: string): InstallState | null {
   return JSON.parse(fs.readFileSync(file, "utf8")) as InstallState;
 }
 
+export function resolveInstallRepoPath(candidate?: string, home?: string): string {
+  const current = readInstallState(home)?.repoPath;
+  const ordered = [candidate, current, packageRoot(), defaultSourceCheckoutPath()];
+  for (const item of ordered) {
+    if (isPrimarySourceCheckout(item)) return path.resolve(item);
+  }
+  if (current && !isBundledAppCopy(current)) return current;
+  return "";
+}
+
 export function writeInstallState(patch: Partial<InstallState>, home?: string): InstallState {
   const current = readInstallState(home);
+  const requested = patch.repoPath ?? current?.repoPath ?? packageRoot();
   const next: InstallState = {
-    repoPath: patch.repoPath ?? current?.repoPath ?? packageRoot(),
+    repoPath: resolveInstallRepoPath(requested, home),
     installedAt: current?.installedAt ?? nowIso(),
     skillTargets: patch.skillTargets ?? current?.skillTargets ?? [],
     version: patch.version ?? current?.version ?? "0.1.0",

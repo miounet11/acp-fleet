@@ -27,11 +27,14 @@ export interface WorkerConfig {
   template?: boolean;
   promptMode?: "flag" | "trailing" | "stdin";
   promptFlag?: string;
+  promptFileFlag?: string;
+  promptOverflow?: "stdin" | "file";
   worktreeFlag?: string;
   fleetManagesWorktree?: boolean;
   env?: Record<string, string>;
   cwd?: string;
   fallbackWorkerId?: string;
+  cooldownGroup?: string;
   maxRevisions?: number;
   mcp?: string;
   mcpTransport?: "stdio" | "http" | "descriptor";
@@ -86,6 +89,10 @@ export interface FleetConfig {
   ui: {
     host: string;
     port: number;
+  };
+  cooldown?: {
+    shareProviderGroup?: boolean;
+    durationMs?: number;
   };
   routing: {
     research: string[];

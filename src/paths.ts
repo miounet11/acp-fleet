@@ -38,6 +38,25 @@ export function packageRoot(): string {
   return path.resolve(here, "..");
 }
 
+export function defaultSourceCheckoutPath(): string {
+  return path.join(os.homedir(), "src", "acp-fleet");
+}
+
+export function isBundledAppCopy(repoPath: string): boolean {
+  const normalized = path.resolve(repoPath).replace(/\\/g, "/");
+  return /(?:^|\/)[^/]+\.app\/Contents\/Resources(?:\/|$)/i.test(normalized);
+}
+
+export function isPrimarySourceCheckout(repoPath: string | undefined | null): repoPath is string {
+  if (!repoPath) return false;
+  if (isBundledAppCopy(repoPath)) return false;
+  try {
+    return fs.existsSync(path.join(repoPath, "package.json")) && fs.existsSync(path.join(repoPath, ".git"));
+  } catch {
+    return false;
+  }
+}
+
 export function defaultConfigPath(): string {
   return path.join(packageRoot(), "config", "fleet.default.yaml");
 }

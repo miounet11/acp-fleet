@@ -77,6 +77,10 @@ export function normalizeConfig(input: FleetConfig): FleetConfig {
       host: input.ui?.host ?? "127.0.0.1",
       port: Number(input.ui?.port ?? 4310),
     },
+    cooldown: {
+      shareProviderGroup: input.cooldown?.shareProviderGroup !== false,
+      durationMs: Number(input.cooldown?.durationMs ?? 15 * 60 * 1000),
+    },
     routing: {
       research: input.routing?.research ?? ["gappne", "gappcar", "gapphy"],
       coding: input.routing?.coding ?? Object.keys(workers),
