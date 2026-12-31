@@ -194,7 +194,7 @@ acp-fleet resume <runId>
 acp-fleet status [runId]
 acp-fleet logs <runId>
 acp-fleet collect <runId> [--merge]
-acp-fleet cleanup [--run <runId>]
+acp-fleet cleanup [--run <runId>] [--all-finished] [--older-than-hours 24]
 acp-fleet mcp
 acp-fleet ui [--port 4310] [--host 127.0.0.1] [--no-open]
 acp-fleet open
@@ -206,6 +206,8 @@ acp-fleet sync
 ```
 
 任务清单必须包含 `writeScope`、验收命令和基线分支。越界改动或验收失败的任务不会进入合并。
+
+后台服务和 `http://clavue` 代理使用当前 Node 可执行文件的绝对路径启动 `dist/cli.js`，并写入包含 Homebrew、`~/.local/bin`、`~/.clavue/bin` 的 `PATH`，避免 launchd / systemd 因找不到 `node` 而反复退出。`acp-fleet status`、`resume` 和面板会把已死 PID 的 `running` 任务标成 `interrupted`，随后可以 `acp-fleet resume <runId>`。默认 `acp-fleet cleanup` 只清理结束超过 24 小时的 worktree；`--all-finished` 会立即清理全部已结束任务。派发前如果目标 Worker 缺失或处于 402 / 配额冷却，会改派到 `fallbackWorkerId` 或同一能力层的健康 Worker。
 
 ## 开发
 

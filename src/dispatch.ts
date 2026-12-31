@@ -1,8 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import YAML from "yaml";
+import { pruneStaleWorktrees } from "./cleanup.js";
+import { activeCooldown, isQuotaError, tripCooldown } from "./cooldown.js";
 import { loadFleetConfig, resolveWorker } from "./config.js";
 import { computeWaves, findBlocker, normalizeDependsOn, validateDag } from "./dag.js";
+import { reconcileStaleRuns } from "./reconcile.js";
 import { getAdapterForWorker } from "./nodes/registry.js";
 import { buildNodePrompt } from "./nodes/prompt.js";
 import { fleetHome, runDir } from "./paths.js";
@@ -102,6 +105,9 @@ export function wrapPrompt(task: TaskManifest, worktreePath: string): string {
 function finalRunStatus(tasks: TaskRecord[]): RunStatus {
   if (tasks.some((task) => task.status === "running" || task.status === "queued")) return "running";
   if (tasks.every((task) => task.status === "succeeded")) return "succeeded";
+  if (tasks.some((task) => task.status === "interrupted") && tasks.every((task) => task.status === "interrupted" || task.status === "blocked" || task.status === "succeeded")) {
+    return tasks.every((task) => task.status === "succeeded") ? "succeeded" : "interrupted";
+  }
   if (tasks.every((task) => task.status !== "succeeded")) return "failed";
   return "partial";
 }
@@ -215,6 +221,7 @@ async function runDagScheduler(
     if (record.status === "succeeded" || record.status === "blocked") return false;
     if (record.status === "running" && !resume) return false;
     if (!resume && record.status !== "queued") return false;
+    if (resume && record.status === "interrupted") return (task.dependsOn ?? []).every((dep) => statusMap(run)[dep] === "succeeded");
     return (task.dependsOn ?? []).every((dep) => statusMap(run)[dep] === "succeeded");
   };
 
@@ -300,8 +307,45 @@ function workerAvailable(worker: WorkerConfig): boolean {
   return Boolean(worker.command && (worker.command.includes("/") ? fs.existsSync(worker.command) : which(worker.command)));
 }
 
+function workerHealthy(worker: WorkerConfig, home: string): boolean {
+  return workerAvailable(worker) && !activeCooldown(worker.id, home);
+}
+
+function sameTier(a: WorkerConfig, b: WorkerConfig): boolean {
+  const left = new Set([...(a.routeTiers ?? []), a.tier]);
+  const right = [...(b.routeTiers ?? []), b.tier];
+  return right.some((tier) => left.has(tier));
+}
+
 function pickWorker(config: FleetConfig, workerId?: string): WorkerConfig {
   return resolveWorker(config, workerId);
+}
+
+function selectHealthyWorker(
+  config: FleetConfig,
+  preferred: WorkerConfig,
+  task: TaskManifest,
+  home: string,
+  existingFallback?: string,
+): { worker: WorkerConfig; reroutedFrom?: string } {
+  if (workerHealthy(preferred, home)) return { worker: preferred };
+  const candidateIds = [
+    task.fallbackWorkerId,
+    existingFallback,
+    preferred.fallbackWorkerId,
+    ...Object.values(config.workers)
+      .filter((worker) => worker.id !== preferred.id && sameTier(preferred, worker))
+      .map((worker) => worker.id),
+  ].filter((item): item is string => Boolean(item));
+  for (const id of [...new Set(candidateIds)]) {
+    try {
+      const candidate = pickWorker(config, id);
+      if (workerHealthy(candidate, home)) return { worker: candidate, reroutedFrom: preferred.id };
+    } catch {
+      // try the next healthy worker
+    }
+  }
+  return { worker: preferred, reroutedFrom: undefined };
 }
 
 function buildFeedback(options: {
@@ -360,12 +404,25 @@ async function executeTask(
     if (!fallbackId) throw error;
     worker = pickWorker(config, fallbackId);
   }
-  if (!workerAvailable(worker) && (task.fallbackWorkerId || worker.fallbackWorkerId || existing?.fallbackWorkerId)) {
-    const fallbackId = task.fallbackWorkerId ?? worker.fallbackWorkerId ?? existing?.fallbackWorkerId;
-    if (fallbackId) worker = pickWorker(config, fallbackId);
-  }
+  const selected = selectHealthyWorker(config, worker, task, home, existing?.fallbackWorkerId);
+  worker = selected.worker;
+  const reroutedFrom = selected.reroutedFrom ?? existing?.reroutedFrom;
 
-  updateTask(run, task.id, { status: "running", startedAt, workerId: worker.id, logDir, maxRevisions }, home);
+  updateTask(
+    run,
+    task.id,
+    {
+      status: "running",
+      startedAt,
+      workerId: worker.id,
+      logDir,
+      maxRevisions,
+      pid: process.pid,
+      reroutedFrom,
+    },
+    home,
+  );
+  updateTaskState(state, task.id, { status: "running", activeWorkerId: worker.id, pid: process.pid, reroutedFrom }, home);
   persistPlan(state, task.id, `execute:${task.id}`, home);
 
   let worktreePath = existing?.worktreePath || run.tasks.find((item) => item.id === task.id)?.worktreePath || "";
@@ -383,7 +440,7 @@ async function executeTask(
     worktreePath = created.worktreePath;
     branch = created.branch;
     updateTask(run, task.id, { worktreePath, branch }, home);
-    updateTaskState(state, task.id, { worktreePath, branch, activeWorkerId: worker.id, status: "running" }, home);
+    updateTaskState(state, task.id, { worktreePath, branch, activeWorkerId: worker.id, status: "running", pid: process.pid }, home);
 
     let revisionCount = resume ? 0 : (existing?.revisionCount ?? 0);
     let continuationId = existing?.continuationId ?? task.continuationId;
@@ -423,7 +480,8 @@ async function executeTask(
       writeText(path.join(logDir, `prompt-attempt-${attempts.length + 1}.txt`), input.prompt);
 
       const workerResult = await adapter.execute(worker, input);
-      if (workerResult.pid) updateTask(run, task.id, { pid: workerResult.pid }, home);
+      updateTask(run, task.id, { pid: process.pid }, home);
+      updateTaskState(state, task.id, { pid: process.pid }, home);
       writeText(path.join(logDir, "output.txt"), workerResult.summary || "");
       if (workerResult.continuationId) continuationId = workerResult.continuationId;
 
@@ -453,6 +511,13 @@ async function executeTask(
       } else if (status === "succeeded" && workerResult.status === "needs_revision") {
         status = "verify_failed";
         error = "node requested revision";
+      }
+
+      const quotaText = [workerResult.error, workerResult.summary, error].filter(Boolean).join("\n");
+      const quotaHit = status !== "succeeded" && isQuotaError(quotaText);
+      if (quotaHit) {
+        tripCooldown(worker.id, quotaText.slice(0, 240), home);
+        error = `quota exhausted on ${worker.id}: ${quotaText.slice(0, 180)}`;
       }
 
       const attempt: AttemptRecord = {
@@ -496,7 +561,7 @@ async function executeTask(
             durationMs: Date.parse(finishedAt) - Date.parse(startedAt),
             worktreePath,
             branch,
-            pid: workerResult.pid,
+            pid: workerResult.pid ?? process.pid,
             revisionCount,
             maxRevisions,
             continuationId,
@@ -504,10 +569,11 @@ async function executeTask(
             attempts,
             nodeStatus: "passed",
             workerId: worker.id,
+            reroutedFrom,
           },
           home,
         );
-        updateTaskState(state, task.id, { status: "succeeded" }, home);
+        updateTaskState(state, task.id, { status: "succeeded", pid: workerResult.pid ?? process.pid }, home);
         return run.tasks.find((item) => item.id === task.id) as TaskRecord;
       }
 
@@ -518,27 +584,58 @@ async function executeTask(
         summary: workerResult.summary,
       });
 
-      if (revisionCount < maxRevisions) {
+      if (!quotaHit && revisionCount < maxRevisions) {
         revisionCount += 1;
         persistPlan(state, task.id, `revise:${task.id}:${revisionCount}`, home);
         updateTask(run, task.id, { revisionCount, attempts, continuationId, status: "running" }, home);
         continue;
       }
 
+      let nextWorker: WorkerConfig | undefined;
       if (fallbackWorkerId && !usedFallback) {
         try {
           const fallback = pickWorker(config, fallbackWorkerId);
-          if (workerAvailable(fallback) || fallback.kind === "bot-http" || fallback.kind === "cli-json" || fallback.kind === "acp-stdio") {
-            worker = fallback;
-            usedFallback = true;
-            revisionCount = 0;
-            persistPlan(state, task.id, `fallback:${task.id}:${fallback.id}`, home);
-            updateTask(run, task.id, { workerId: fallback.id, revisionCount, attempts, status: "running" }, home);
-            continue;
-          }
+          if (workerHealthy(fallback, home)) nextWorker = fallback;
         } catch {
-          // fall through to failure
+          // try same-tier fallback below
         }
+      }
+      if (!nextWorker && (quotaHit || !workerHealthy(worker, home))) {
+        const fallbackChoice = selectHealthyWorker(
+          config,
+          worker,
+          { ...task, fallbackWorkerId: fallbackWorkerId ?? task.fallbackWorkerId },
+          home,
+          fallbackWorkerId,
+        );
+        if (fallbackChoice.worker.id !== worker.id) nextWorker = fallbackChoice.worker;
+      }
+      if (nextWorker) {
+        const fromId = worker.id;
+        worker = nextWorker;
+        usedFallback = true;
+        revisionCount = 0;
+        persistPlan(state, task.id, `fallback:${task.id}:${nextWorker.id}`, home);
+        updateTask(
+          run,
+          task.id,
+          {
+            workerId: nextWorker.id,
+            revisionCount,
+            attempts,
+            status: "running",
+            reroutedFrom: fromId,
+            pid: process.pid,
+          },
+          home,
+        );
+        updateTaskState(
+          state,
+          task.id,
+          { activeWorkerId: nextWorker.id, reroutedFrom: fromId, pid: process.pid },
+          home,
+        );
+        continue;
       }
 
       const finishedAt = nowIso();
@@ -555,7 +652,7 @@ async function executeTask(
           durationMs: Date.parse(finishedAt) - Date.parse(startedAt),
           worktreePath,
           branch,
-          pid: workerResult.pid,
+          pid: workerResult.pid ?? process.pid,
           revisionCount,
           maxRevisions,
           continuationId,
@@ -563,6 +660,7 @@ async function executeTask(
           attempts,
           nodeStatus: status === "timeout" ? "timeout" : "needs_revision",
           workerId: worker.id,
+          reroutedFrom,
         },
         home,
       );
@@ -629,6 +727,8 @@ export async function dispatchManifest(
   const manifest = normalizeManifest(manifestInput);
   const home = options.home ?? fleetHome();
   const config = options.config ?? loadFleetConfig(home);
+  reconcileStaleRuns(home);
+  await pruneStaleWorktrees(home);
   if (!fs.existsSync(manifest.repo)) throw new Error(`repo 不存在: ${manifest.repo}`);
   const gitDir = await runCommand("git", ["-C", manifest.repo, "rev-parse", "--is-inside-work-tree"]);
   if (gitDir.exitCode !== 0) throw new Error(`不是 git 仓库: ${manifest.repo}`);
@@ -648,6 +748,7 @@ export async function dispatchManifest(
     createdAt: nowIso(),
     startedAt: nowIso(),
     concurrency,
+    pid: process.pid,
     tasks: manifest.tasks.map((task) => ({
       id: task.id,
       title: task.title,
@@ -686,6 +787,7 @@ export async function dispatchManifest(
 export async function resumeRun(runId: string, options: { home?: string; config?: FleetConfig } = {}): Promise<RunRecord> {
   const home = options.home ?? fleetHome();
   const config = options.config ?? loadFleetConfig(home);
+  reconcileStaleRuns(home);
   const run = (await import("./runs.js")).loadRun(runId, home);
   const manifestFile = path.join(runDir(runId, home), "manifest.json");
   if (!fs.existsSync(manifestFile)) throw new Error(`缺少 manifest.json，无法 resume ${runId}`);

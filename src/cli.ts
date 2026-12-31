@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { cleanupRuns } from "./cleanup.js";
+import { reconcileStaleRuns } from "./reconcile.js";
 import { collectRun } from "./collect.js";
 import { loadFleetConfig } from "./config.js";
 import { dispatchManifest, loadManifest, normalizeManifest, resumeRun } from "./dispatch.js";
@@ -71,7 +72,7 @@ function help(): string {
   acp-fleet status [runId] [--json]
   acp-fleet logs <runId> [--task id]
   acp-fleet collect <runId> [--merge] [--json]
-  acp-fleet cleanup [--run id] [--all-finished]
+  acp-fleet cleanup [--run id] [--all-finished] [--older-than-hours 24]
   acp-fleet mcp [--print-config]
   acp-fleet ui [--port 4310] [--host 127.0.0.1] [--no-open]
   acp-fleet open
@@ -158,6 +159,7 @@ async function main(): Promise<void> {
 
   if (command === "resume") {
     initFleet();
+    reconcileStaleRuns();
     const runId = args._[1];
     if (!runId) throw new Error("需要 runId");
     const run = await resumeRun(runId);
@@ -168,6 +170,7 @@ async function main(): Promise<void> {
 
   if (command === "status") {
     initFleet();
+    reconcileStaleRuns();
     const runId = args._[1];
     if (runId) print(loadRun(runId), true);
     else print(asJson ? listRuns() : listRuns().map((run) => `${run.id}  ${run.status}  ${run.repo}`).join("\n") || "暂无运行记录", asJson);
@@ -200,9 +203,13 @@ async function main(): Promise<void> {
   }
 
   if (command === "cleanup") {
+    const runId = flagString(args.flags, "run") ?? args._[1];
+    const allFinished = Boolean(args.flags["all-finished"]);
+    const olderThanHours = flagString(args.flags, "older-than-hours");
     const result = await cleanupRuns({
-      runId: flagString(args.flags, "run") ?? args._[1],
-      allFinished: Boolean(args.flags["all-finished"] ?? true),
+      runId,
+      allFinished: allFinished || Boolean(runId),
+      olderThanHours: olderThanHours ? Number(olderThanHours) : allFinished || runId ? undefined : 24,
     });
     print(result, true);
     return;

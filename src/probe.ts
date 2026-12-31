@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { detectAgentAliasCollisions, inspectBinary, isExternalVolumePath } from "./binaries.js";
 import { loadFleetConfig } from "./config.js";
+import { activeCooldown } from "./cooldown.js";
 import { inspectHosts } from "./hosts.js";
 import type { FleetConfig, MachineProbe, MatrixToolStatus, ProbeResult, WorkerConfig } from "./types.js";
 import { nowIso, runCommand } from "./util.js";
@@ -161,7 +162,19 @@ async function probeMatrixTool(
   };
 }
 
-export async function probeMachine(config: FleetConfig = loadFleetConfig()): Promise<MachineProbe> {
+function applyCooldown(result: ProbeResult, home?: string): ProbeResult {
+  const cooldown = activeCooldown(result.id, home);
+  if (!cooldown) return result;
+  return {
+    ...result,
+    status: "cooldown",
+    cooldownUntil: cooldown.until,
+    cooldownReason: cooldown.reason,
+    detail: `cooldown until ${cooldown.until} · ${cooldown.reason}`,
+  };
+}
+
+export async function probeMachine(config: FleetConfig = loadFleetConfig(), home?: string): Promise<MachineProbe> {
   const git = await probeBinary("git", "Git", "git", ["--version"], config.timeouts.probeMs, {
     kind: "tool",
     enabled: true,
@@ -171,20 +184,25 @@ export async function probeMachine(config: FleetConfig = loadFleetConfig()): Pro
   const workers: ProbeResult[] = [];
   for (const worker of Object.values(config.workers)) {
     if (worker.kind === "mcp-external" || worker.kind === "mcp-research") {
-      workers.push({
-        id: worker.id,
-        name: worker.name,
-        kind: worker.kind,
-        enabled: worker.enabled,
-        command: worker.mcp ?? worker.command,
-        resolvedPath: worker.mcpUrl ?? worker.url ?? null,
-        version: worker.model ?? null,
-        status: worker.enabled ? "external" : worker.template ? "template" : "disabled",
-        detail: `MCP ${worker.mcp ?? worker.id} · ${(worker.tools ?? []).join(" / ") || "descriptor"}`,
-        concurrency: worker.concurrency,
-        costTier: worker.costTier,
-        capabilities: worker.capabilities,
-      });
+      workers.push(
+        applyCooldown(
+          {
+            id: worker.id,
+            name: worker.name,
+            kind: worker.kind,
+            enabled: worker.enabled,
+            command: worker.mcp ?? worker.command,
+            resolvedPath: worker.mcpUrl ?? worker.url ?? null,
+            version: worker.model ?? null,
+            status: worker.enabled ? "external" : worker.template ? "template" : "disabled",
+            detail: `MCP ${worker.mcp ?? worker.id} · ${(worker.tools ?? []).join(" / ") || "descriptor"}`,
+            concurrency: worker.concurrency,
+            costTier: worker.costTier,
+            capabilities: worker.capabilities,
+          },
+          home,
+        ),
+      );
       continue;
     }
     if (worker.kind === "bot-http") {
@@ -204,30 +222,38 @@ export async function probeMachine(config: FleetConfig = loadFleetConfig()): Pro
       } else if (!worker.url) {
         status = worker.template ? "template" : "missing";
       }
-      workers.push({
-        id: worker.id,
-        name: worker.name,
-        kind: worker.kind,
-        enabled: worker.enabled,
-        command: worker.url ?? "",
-        resolvedPath: worker.url ?? null,
-        version: null,
-        status,
-        detail,
-        concurrency: worker.concurrency,
-        costTier: worker.costTier,
-        capabilities: worker.capabilities,
-      });
+      workers.push(
+        applyCooldown(
+          {
+            id: worker.id,
+            name: worker.name,
+            kind: worker.kind,
+            enabled: worker.enabled,
+            command: worker.url ?? "",
+            resolvedPath: worker.url ?? null,
+            version: null,
+            status,
+            detail,
+            concurrency: worker.concurrency,
+            costTier: worker.costTier,
+            capabilities: worker.capabilities,
+          },
+          home,
+        ),
+      );
       continue;
     }
     workers.push(
-      await probeBinary(
-        worker.id,
-        worker.name,
-        worker.command,
-        worker.versionArgs ?? ["--version"],
-        config.timeouts.probeMs,
-        workerExtra(worker),
+      applyCooldown(
+        await probeBinary(
+          worker.id,
+          worker.name,
+          worker.command,
+          worker.versionArgs ?? ["--version"],
+          config.timeouts.probeMs,
+          workerExtra(worker),
+        ),
+        home,
       ),
     );
   }
@@ -295,7 +321,7 @@ export function formatProbe(probe: MachineProbe): string {
   lines.push("", "Workers:");
   for (const worker of probe.workers) {
     lines.push(
-      `  [${worker.status.padEnd(9)}] ${worker.id.padEnd(14)} ${worker.resolvedPath ?? worker.command}  ${worker.version ?? ""}`.trimEnd(),
+      `  [${worker.status.padEnd(9)}] ${worker.id.padEnd(14)} ${worker.resolvedPath ?? worker.command}  ${worker.version ?? ""}${worker.cooldownUntil ? `  cooldown until ${worker.cooldownUntil}` : ""}`.trimEnd(),
     );
   }
   lines.push("", "Research tier:");

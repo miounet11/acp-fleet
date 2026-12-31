@@ -58,6 +58,8 @@ function badge(status) {
     timeout: "bad",
     blocked: "warn",
     queued: "info",
+    interrupted: "warn",
+    cooldown: "warn",
   };
   return `<span class="badge ${map[status] || ""}">${status}</span>`;
 }
@@ -66,7 +68,8 @@ function renderTaskSummary(task) {
   const deps = (task.dependsOn || []).map((id) => `<span class="tag">dependsOn ${id}</span>`).join("");
   const wave = task.wave === undefined || task.wave === null ? "" : `<span class="badge info">wave ${task.wave}</span>`;
   const blocked = task.blockedBy ? `<span class="tag warn">blockedBy ${task.blockedBy}</span>` : "";
-  return `<div class="task-meta"><strong>${task.id}</strong>${badge(task.status)}${wave}${deps}${blocked}<span class="muted">rev ${task.revisionCount ?? 0}/${task.maxRevisions ?? 2}</span></div>`;
+  const rerouted = task.reroutedFrom ? `<span class="tag warn">reroutedFrom ${task.reroutedFrom}</span>` : "";
+  return `<div class="task-meta"><strong>${task.id}</strong>${badge(task.status)}${wave}${deps}${blocked}${rerouted}<span class="muted">rev ${task.revisionCount ?? 0}/${task.maxRevisions ?? 2}</span></div>`;
 }
 
 function copyText(text) {
@@ -205,7 +208,7 @@ function renderOverview() {
       <div class="table-wrap"><table>
         <thead><tr><th>资源</th><th>状态</th><th>路径</th><th>版本</th></tr></thead>
         <tbody>
-          ${probeWorkers.map((item) => `<tr><td>${item.id}</td><td>${badge(item.status)}</td><td>${item.resolvedPath || item.command || "-"}</td><td>${item.version || "-"}</td></tr>`).join("")}
+          ${probeWorkers.map((item) => `<tr><td>${item.id}</td><td>${badge(item.status)}${item.cooldownUntil ? ` <span class="badge warn">until ${item.cooldownUntil}</span>` : ""}</td><td>${item.resolvedPath || item.command || "-"}</td><td>${item.version || "-"}</td></tr>`).join("")}
         </tbody>
       </table></div>
     </article>
@@ -225,7 +228,7 @@ function renderWorkers() {
       ${workers.map((worker) => {
         const live = probe[worker.id] || {};
         return `<article class="card worker-card">
-          <div class="row"><h3>${worker.name}</h3><span>${categoryBadge(worker.kind, worker.category)} ${badge(live.status || (worker.enabled ? "ready" : "disabled"))}</span></div>
+          <div class="row"><h3>${worker.name}</h3><span>${categoryBadge(worker.kind, worker.category)} ${badge(live.status || (worker.enabled ? "ready" : "disabled"))}${live.cooldownUntil ? ` <span class="badge warn">cooldown ${live.cooldownUntil}</span>` : ""}</span></div>
           <div class="muted">${worker.id} · ${worker.kind} · 成本 ${worker.costTier}</div>
           <div>路径：${live.resolvedPath || worker.url || worker.command || worker.mcp || "未配置"}</div>
           <div>能力：${(worker.capabilities || []).join(" / ")}</div>
@@ -283,7 +286,7 @@ function renderDispatch() {
       </form>
     </article>
     <article class="card" style="margin-top:16px">
-      <div class="row"><h3>运行历史</h3><button class="btn ghost small" id="btn-cleanup-all">清理已结束 worktree</button></div>
+      <div class="row"><h3>运行历史</h3><span><button class="btn ghost small" id="btn-cleanup-stale">清理 24h 旧 Worktree</button> <button class="btn ghost small" id="btn-cleanup-all">清理已结束 worktree</button></span></div>
       <div class="table-wrap"><table>
         <thead><tr><th>Run</th><th>状态</th><th>仓库</th><th>任务</th><th>writeScope</th><th></th></tr></thead>
         <tbody>
@@ -384,6 +387,15 @@ function renderDispatch() {
         toast(error.message);
       }
     });
+  });
+  document.getElementById("btn-cleanup-stale")?.addEventListener("click", async () => {
+    try {
+      await api("/api/cleanup", { method: "POST", body: JSON.stringify({ olderThanHours: 24 }) });
+      toast("已清理 24h 旧 Worktree");
+      await refresh();
+    } catch (error) {
+      toast(error.message);
+    }
   });
   document.getElementById("btn-cleanup-all")?.addEventListener("click", async () => {
     try {

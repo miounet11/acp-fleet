@@ -3,6 +3,7 @@ import net from "node:net";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fleetHome, fleetPaths } from "./paths.js";
+import { escapeXml, fleetServiceCommand, servicePathEnv } from "./service-env.js";
 import { backendFromRuntime } from "./ui-runtime.js";
 import { ensureDir, runCommand, which } from "./util.js";
 
@@ -65,11 +66,7 @@ function hostsLine(hostname: string): string {
 }
 
 function cliInvocation(hostname: string): { program: string; args: string[] } {
-  const bin = which("acp-fleet") ?? process.argv[1] ?? "acp-fleet";
-  if (bin.endsWith(".js")) {
-    return { program: process.execPath, args: [bin, "proxy", "--port", "80", "--hostname", hostname] };
-  }
-  return { program: bin, args: ["proxy", "--port", "80", "--hostname", hostname] };
+  return fleetServiceCommand(["proxy", "--port", "80", "--hostname", hostname]);
 }
 
 function proxyServicePath(): string {
@@ -78,11 +75,10 @@ function proxyServicePath(): string {
   return "/etc/systemd/system/acp-fleet-proxy.service";
 }
 
-function proxyUnitContents(hostname: string, home: string): string {
+export function proxyLaunchdPlist(hostname: string, home: string): string {
   const cli = cliInvocation(hostname);
-  if (process.platform === "darwin") {
-    const args = [cli.program, ...cli.args];
-    return `<?xml version="1.0" encoding="UTF-8"?>
+  const args = [cli.program, ...cli.args];
+  return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -90,12 +86,14 @@ function proxyUnitContents(hostname: string, home: string): string {
   <string>com.acp-fleet.proxy</string>
   <key>ProgramArguments</key>
   <array>
-${args.map((item) => `    <string>${item}</string>`).join("\n")}
+${args.map((item) => `    <string>${escapeXml(item)}</string>`).join("\n")}
   </array>
   <key>EnvironmentVariables</key>
   <dict>
+    <key>PATH</key>
+    <string>${escapeXml(servicePathEnv())}</string>
     <key>ACP_FLEET_HOME</key>
-    <string>${home}</string>
+    <string>${escapeXml(home)}</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>
@@ -104,7 +102,10 @@ ${args.map((item) => `    <string>${item}</string>`).join("\n")}
 </dict>
 </plist>
 `;
-  }
+}
+
+export function proxySystemdUnit(hostname: string, home: string): string {
+  const cli = cliInvocation(hostname);
   const exec = [cli.program, ...cli.args].join(" ");
   return `[Unit]
 Description=ACP Fleet local domain proxy
@@ -116,10 +117,15 @@ ExecStart=${exec}
 Restart=on-failure
 RestartSec=3
 Environment=ACP_FLEET_HOME=${home}
+Environment=PATH=${servicePathEnv()}
 
 [Install]
 WantedBy=multi-user.target
 `;
+}
+
+function proxyUnitContents(hostname: string, home: string): string {
+  return process.platform === "darwin" ? proxyLaunchdPlist(hostname, home) : proxySystemdUnit(hostname, home);
 }
 
 export function nginxSnippet(hostname = "clavue", home?: string): string {

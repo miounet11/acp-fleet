@@ -4,19 +4,14 @@ import path from "node:path";
 import { maybeAutoOpenDashboard } from "./auto-open.js";
 import { loadFleetConfig } from "./config.js";
 import { fleetPaths } from "./paths.js";
-import { ensureDir, runCommand, which } from "./util.js";
-
-function cliPath(): string {
-  return which("acp-fleet") ?? process.argv[1] ?? "acp-fleet";
-}
+import { escapeXml, fleetServiceCommand, servicePathEnv } from "./service-env.js";
+import { ensureDir, runCommand } from "./util.js";
 
 export function launchdPlist(host: string, port: number): string {
-  const bin = cliPath();
-  const program = bin.endsWith(".js") ? process.execPath : bin;
-  const args = bin.endsWith(".js")
-    ? [bin, "ui", "--host", host, "--port", String(port), "--no-open"]
-    : ["ui", "--host", host, "--port", String(port), "--no-open"];
-  const argXml = args.map((item) => `    <string>${item}</string>`).join("\n");
+  const command = fleetServiceCommand(["ui", "--host", host, "--port", String(port), "--no-open"]);
+  const args = [command.program, ...command.args];
+  const argXml = args.map((item) => `    <string>${escapeXml(item)}</string>`).join("\n");
+  const pathEnv = escapeXml(servicePathEnv());
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -25,27 +20,31 @@ export function launchdPlist(host: string, port: number): string {
   <string>com.acp-fleet.ui</string>
   <key>ProgramArguments</key>
   <array>
-    <string>${program}</string>
 ${argXml}
   </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>${pathEnv}</string>
+    <key>ACP_FLEET_HOME</key>
+    <string>${escapeXml(fleetPaths().home)}</string>
+  </dict>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
   <true/>
   <key>StandardOutPath</key>
-  <string>${path.join(fleetPaths().logsDir, "ui.stdout.log")}</string>
+  <string>${escapeXml(path.join(fleetPaths().logsDir, "ui.stdout.log"))}</string>
   <key>StandardErrorPath</key>
-  <string>${path.join(fleetPaths().logsDir, "ui.stderr.log")}</string>
+  <string>${escapeXml(path.join(fleetPaths().logsDir, "ui.stderr.log"))}</string>
 </dict>
 </plist>
 `;
 }
 
 export function systemdUnit(host: string, port: number): string {
-  const bin = cliPath();
-  const exec = bin.endsWith(".js")
-    ? `${process.execPath} ${bin} ui --host ${host} --port ${port} --no-open`
-    : `${bin} ui --host ${host} --port ${port} --no-open`;
+  const command = fleetServiceCommand(["ui", "--host", host, "--port", String(port), "--no-open"]);
+  const exec = [command.program, ...command.args].join(" ");
   return `[Unit]
 Description=ACP Fleet management dashboard
 After=network.target
@@ -56,6 +55,7 @@ ExecStart=${exec}
 Restart=on-failure
 RestartSec=3
 Environment=ACP_FLEET_HOME=${fleetPaths().home}
+Environment=PATH=${servicePathEnv()}
 
 [Install]
 WantedBy=default.target

@@ -3,6 +3,7 @@ import http from "node:http";
 import path from "node:path";
 import { URL } from "node:url";
 import { cleanupRuns } from "../cleanup.js";
+import { reconcileStaleRuns } from "../reconcile.js";
 import { collectRun } from "../collect.js";
 import {
   configFileSummary,
@@ -97,8 +98,9 @@ export function createUiServer() {
       }
       if (pathname === "/api/overview" && req.method === "GET") {
         initFleet();
+        reconcileStaleRuns();
         const config = loadFleetConfig();
-        const probe = await probeMachine(config);
+        const probe = await probeMachine(config, fleetHome());
         const runs = listRuns();
         send(res, 200, {
           demo: demoMode(),
@@ -115,11 +117,11 @@ export function createUiServer() {
         return;
       }
       if (pathname === "/api/probe" && (req.method === "GET" || req.method === "POST")) {
-        send(res, 200, await probeMachine());
+        send(res, 200, await probeMachine(undefined, fleetHome()));
         return;
       }
       if (pathname === "/api/setup" && req.method === "GET") {
-        send(res, 200, await probeMachine());
+        send(res, 200, await probeMachine(undefined, fleetHome()));
         return;
       }
       if (pathname === "/api/setup" && req.method === "POST") {
@@ -137,7 +139,7 @@ export function createUiServer() {
       }
       if (pathname === "/api/workers" && req.method === "GET") {
         const config = loadFleetConfig();
-        const probe = await probeMachine(config);
+        const probe = await probeMachine(config, fleetHome());
         send(res, 200, {
           workers: listCodingWorkers(config),
           research: Object.values(config.research),
@@ -191,6 +193,7 @@ export function createUiServer() {
         return;
       }
       if (pathname === "/api/runs" && req.method === "GET") {
+        reconcileStaleRuns();
         send(res, 200, {
           runs: listRuns().map((run) => ({ ...run, state: tryLoadState(run.id) })),
         });
@@ -210,6 +213,7 @@ export function createUiServer() {
       }
       const runMatch = pathname.match(/^\/api\/runs\/([^/]+)$/);
       if (runMatch && req.method === "GET") {
+        reconcileStaleRuns();
         const runId = decodeURIComponent(runMatch[1] ?? "");
         send(res, 200, { ...loadRun(runId), state: tryLoadState(runId) });
         return;
@@ -241,8 +245,16 @@ export function createUiServer() {
         return;
       }
       if (pathname === "/api/cleanup" && req.method === "POST") {
-        const body = (await readBody(req)) as { runId?: string; allFinished?: boolean };
-        send(res, 200, await cleanupRuns({ runId: body.runId, allFinished: body.allFinished ?? !body.runId }));
+        const body = (await readBody(req)) as { runId?: string; allFinished?: boolean; olderThanHours?: number };
+        send(
+          res,
+          200,
+          await cleanupRuns({
+            runId: body.runId,
+            allFinished: body.allFinished ?? Boolean(body.runId),
+            olderThanHours: body.olderThanHours ?? (body.allFinished || body.runId ? undefined : 24),
+          }),
+        );
         return;
       }
       if (pathname === "/api/onboarding" && req.method === "GET") {

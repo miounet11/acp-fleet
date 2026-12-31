@@ -105,12 +105,14 @@ export interface ProbeResult {
   command: string;
   resolvedPath: string | null;
   version: string | null;
-  status: "ready" | "missing" | "disabled" | "error" | "template" | "external";
+  status: "ready" | "missing" | "disabled" | "error" | "template" | "external" | "cooldown";
   detail: string;
   concurrency: number;
   costTier: CostTier;
   capabilities: string[];
   warnings?: string[];
+  cooldownUntil?: string;
+  cooldownReason?: string;
 }
 
 export interface MatrixToolStatus {
@@ -242,6 +244,8 @@ export interface TaskState {
   wave?: number;
   blockedBy?: string;
   upstreamResults?: UpstreamResult[];
+  pid?: number;
+  reroutedFrom?: string;
 }
 
 export interface RunState {
@@ -271,9 +275,10 @@ export type TaskStatus =
   | "scope_violation"
   | "verify_failed"
   | "cancelled"
-  | "blocked";
+  | "blocked"
+  | "interrupted";
 
-export type RunStatus = "queued" | "running" | "succeeded" | "failed" | "partial" | "cancelled";
+export type RunStatus = "queued" | "running" | "succeeded" | "failed" | "partial" | "cancelled" | "interrupted";
 
 export interface ChangedFile {
   path: string;
@@ -325,6 +330,7 @@ export interface TaskRecord {
   wave?: number;
   blockedBy?: string;
   upstreamResults?: UpstreamResult[];
+  reroutedFrom?: string;
 }
 
 export interface RunRecord {
@@ -338,6 +344,7 @@ export interface RunRecord {
   concurrency: number;
   tasks: TaskRecord[];
   error?: string;
+  pid?: number;
 }
 
 export interface InstallState {

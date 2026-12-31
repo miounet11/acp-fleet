@@ -107,8 +107,11 @@ async function callTool(name: string, args: Record<string, unknown>) {
       return dispatchManifest(normalizeManifest(args));
     case "fleet_resume":
       return resumeRun(String(args.runId));
-    case "fleet_status":
+    case "fleet_status": {
+      const { reconcileStaleRuns } = await import("./reconcile.js");
+      reconcileStaleRuns();
       return args.runId ? loadRun(String(args.runId)) : listRuns();
+    }
     case "fleet_collect":
       return collectRun(String(args.runId), { merge: Boolean(args.merge) });
     case "fleet_cleanup":

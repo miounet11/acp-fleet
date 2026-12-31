@@ -1,14 +1,51 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { refreshSharedConfig } from "./config.js";
 import { readInstallState, writeInstallState } from "./init.js";
-import { packageRoot } from "./paths.js";
+import { fleetPaths, packageRoot } from "./paths.js";
 import { installSkill } from "./skill.js";
 import { runCommand } from "./util.js";
 
-export async function syncFleet(home?: string) {
-  const install = readInstallState(home);
-  const repoPath = install?.repoPath && fs.existsSync(install.repoPath) ? install.repoPath : packageRoot();
+function isUsableRepo(repoPath: string | undefined): repoPath is string {
+  if (!repoPath) return false;
+  return fs.existsSync(path.join(repoPath, "package.json")) && fs.existsSync(path.join(repoPath, ".git"));
+}
+
+function readLegacyInstallState(home?: string): { repoPath?: string } | null {
+  const file = path.join(fleetPaths(home).home, "install-state.json");
+  if (!fs.existsSync(file)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8")) as { repoPath?: string };
+  } catch {
+    return null;
+  }
+}
+
+export function resolveRepoPathForSync(home?: string): string {
+  const recorded = [readInstallState(home)?.repoPath, readLegacyInstallState(home)?.repoPath];
+  for (const candidate of recorded) {
+    if (isUsableRepo(candidate)) return candidate;
+  }
+  const fallbacks = [packageRoot(), path.join(os.homedir(), "src", "acp-fleet")];
+  for (const candidate of fallbacks) {
+    if (isUsableRepo(candidate)) return candidate;
+  }
+  return packageRoot();
+}
+
+export async function syncFleet(home?: string, options: { dryRun?: boolean } = {}) {
+  const repoPath = resolveRepoPathForSync(home);
+  if (options.dryRun) {
+    return {
+      repoPath,
+      pulled: false,
+      pullOutput: "",
+      skill: null,
+      preservedLocalConfig: true,
+      dryRun: true,
+    };
+  }
   const gitDir = path.join(repoPath, ".git");
   let pulled = false;
   let pullOutput = "";
