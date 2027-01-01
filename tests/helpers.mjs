@@ -36,7 +36,12 @@ export function writeLocalFleet(home, workers) {
       for (const [key, value] of Object.entries(worker)) {
         if (Array.isArray(value)) lines.push(`    ${key}: [${value.map((item) => JSON.stringify(item)).join(", ")}]`);
         else if (typeof value === "string") lines.push(`    ${key}: ${JSON.stringify(value)}`);
-        else lines.push(`    ${key}: ${value}`);
+        else if (value && typeof value === "object") {
+          lines.push(`    ${key}:`);
+          for (const [nestedKey, nestedValue] of Object.entries(value)) {
+            lines.push(`      ${nestedKey}: ${JSON.stringify(nestedValue)}`);
+          }
+        } else lines.push(`    ${key}: ${value}`);
       }
       return lines;
     }),

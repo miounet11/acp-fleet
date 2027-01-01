@@ -5,6 +5,21 @@ import { toPosix } from "./util.js";
 
 const MATCH_OPTS = { dot: true, nocase: process.platform === "win32" } as const;
 
+const IGNORED_DIR_NAMES = new Set([
+  ".pnpm-store",
+  "__pycache__",
+  "node_modules",
+  ".pytest_cache",
+  ".mypy_cache",
+  ".ruff_cache",
+  ".next",
+  ".turbo",
+  ".vite",
+  ".cache",
+]);
+
+const IGNORED_FILE_NAMES = new Set([".ds_store"]);
+
 export function normalizeRepoPath(filePath: string, repoRoot?: string): string {
   let value = filePath.trim();
   if (!value) return "";
@@ -16,6 +31,17 @@ export function normalizeRepoPath(filePath: string, repoRoot?: string): string {
     return value;
   }
   return value.replace(/^\/+/, "");
+}
+
+export function isIgnoredWriteScopePath(filePath: string, repoRoot?: string): boolean {
+  const normalized = normalizeRepoPath(filePath, repoRoot);
+  if (!normalized) return false;
+  const parts = normalized.split("/").filter(Boolean);
+  if (parts.some((part) => IGNORED_DIR_NAMES.has(part))) return true;
+  const base = parts[parts.length - 1] ?? "";
+  if (IGNORED_FILE_NAMES.has(base.toLowerCase())) return true;
+  if (base.endsWith(".pyc") || base.endsWith(".pyo")) return true;
+  return false;
 }
 
 export function patternMatches(filePath: string, pattern: string): boolean {
@@ -51,15 +77,23 @@ export function validateWriteScope(
     path: normalizeRepoPath(item.path, repoRoot),
   }));
   if (scopes.length === 0) {
+    const violations = normalized
+      .filter((item) => item.path && !isIgnoredWriteScopePath(item.path))
+      .map((item) => item.path);
     return {
-      ok: false,
+      ok: violations.length === 0,
       writeScope: scopes,
       changed: normalized,
-      violations: normalized.map((item) => item.path),
+      violations,
     };
   }
   const violations = normalized
-    .filter((item) => item.path && !scopes.some((pattern) => patternMatches(item.path, pattern)))
+    .filter(
+      (item) =>
+        item.path &&
+        !isIgnoredWriteScopePath(item.path) &&
+        !scopes.some((pattern) => patternMatches(item.path, pattern)),
+    )
     .map((item) => item.path);
   return {
     ok: violations.length === 0,
@@ -78,6 +112,9 @@ export function assertWriteAllowed(
     return { ok: false, reason: `path escapes worktree: ${absPath}` };
   }
   const relative = normalizeRepoPath(absPath, worktreeRoot);
+  if (isIgnoredWriteScopePath(relative)) {
+    return { ok: true, relative };
+  }
   if (!writeScope.some((pattern) => patternMatches(relative, pattern))) {
     return { ok: false, reason: `path outside writeScope: ${relative}` };
   }

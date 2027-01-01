@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import YAML from "yaml";
 import { pruneStaleWorktrees } from "./cleanup.js";
-import { activeCooldown, isQuotaError, tripCooldown } from "./cooldown.js";
+import { activeCooldown, isQuotaError, tripProviderCooldown, workerRuntimeQuotaText } from "./cooldown.js";
 import { loadFleetConfig, resolveWorker } from "./config.js";
 import { computeWaves, findBlocker, normalizeDependsOn, validateDag } from "./dag.js";
 import { reconcileStaleRuns } from "./reconcile.js";
@@ -513,10 +513,10 @@ async function executeTask(
         error = "node requested revision";
       }
 
-      const quotaText = [workerResult.error, workerResult.summary, error].filter(Boolean).join("\n");
-      const quotaHit = status !== "succeeded" && isQuotaError(quotaText);
+      const quotaText = workerRuntimeQuotaText(workerResult);
+      const quotaHit = Boolean(quotaText) && isQuotaError(quotaText);
       if (quotaHit) {
-        tripCooldown(worker.id, quotaText.slice(0, 240), home);
+        tripProviderCooldown(worker, quotaText.slice(0, 240), home, config);
         error = `quota exhausted on ${worker.id}: ${quotaText.slice(0, 180)}`;
       }
 
