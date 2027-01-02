@@ -1,5 +1,5 @@
 import type { NodeAdapter, NodeResultStatus, NodeTaskInput, NodeTaskOutput, WorkerConfig } from "../types.js";
-import { appendLog, safeJsonParse } from "../util.js";
+import { appendLog, readStreamBounded, safeJsonParse } from "../util.js";
 import path from "node:path";
 
 function normalizeStatus(value: unknown, ok: boolean): NodeResultStatus {
@@ -59,8 +59,10 @@ export const botHttpAdapter: NodeAdapter = {
         body: JSON.stringify(body),
         signal: controller.signal,
       });
-      const text = await response.text();
-      appendLog(path.join(input.logDir, "bot-response.json"), `${text}\n`);
+      const text = await readStreamBounded(response.body, {
+        onChunk: (chunk) => appendLog(path.join(input.logDir, "bot-response.json"), chunk),
+      });
+      appendLog(path.join(input.logDir, "bot-response.json"), "\n");
       const parsed = safeJsonParse<Record<string, unknown>>(text) ?? {};
       const status = normalizeStatus(parsed.status, response.ok);
       const continuationId =

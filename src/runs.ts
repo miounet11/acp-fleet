@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fleetPaths, runDir } from "./paths.js";
 import type { RunRecord, TaskRecord } from "./types.js";
-import { ensureDir, readJson, writeJson } from "./util.js";
+import { ensureDir, readJson, readTextBounded, writeJson } from "./util.js";
 
 export function saveRun(run: RunRecord, home?: string): void {
   const dir = runDir(run.id, home);
@@ -47,7 +47,7 @@ export function readTaskLogs(runId: string, taskId: string, home?: string): Reco
   for (const name of fs.readdirSync(dir)) {
     const file = path.join(dir, name);
     if (fs.statSync(file).isFile()) {
-      out[name] = fs.readFileSync(file, "utf8");
+      out[name] = readTextBounded(file);
     }
   }
   return out;

@@ -55,3 +55,32 @@ test("writeScope ignores common cache directories and keeps source files strict"
   assert.equal(leaked.ok, false);
   assert.deepEqual(leaked.violations, ["README.md"]);
 });
+
+test("writeScope ignores Swift, npm, and Xcode cache directories at any depth", () => {
+  const ignored = validateWriteScope(
+    [
+      { path: "src/app.ts", status: "M" },
+      { path: ".swift-tmp/TemporaryDirectory.3Utwle/.keep-directory", status: "??" },
+      { path: "pkg/.swift-tmp/TemporaryDirectory.xx/.keep-directory", status: "??" },
+      { path: ".npm-cache-w1/index.json", status: "??" },
+      { path: "web/.npm-cache/pkg.tgz", status: "??" },
+      { path: ".npm-cache-foo/blob", status: "??" },
+      { path: ".dd/Logs/build.log", status: "??" },
+      { path: "ios/.dd/Build/Intermediates.noindex/x", status: "??" },
+    ],
+    ["src/**"],
+  );
+  assert.equal(ignored.ok, true);
+  assert.deepEqual(ignored.violations, []);
+
+  const leaked = validateWriteScope(
+    [
+      { path: "src/app.ts", status: "M" },
+      { path: ".github/workflows/ci.yml", status: "M" },
+      { path: "src/other.ts", status: "M" },
+    ],
+    ["src/app.ts"],
+  );
+  assert.equal(leaked.ok, false);
+  assert.deepEqual(leaked.violations, [".github/workflows/ci.yml", "src/other.ts"]);
+});

@@ -35,6 +35,14 @@ if (process.env.MOCK_WRITE_CACHES === "1") {
   fs.mkdirSync(path.resolve(process.cwd(), "__pycache__"), { recursive: true });
   fs.writeFileSync(path.resolve(process.cwd(), "__pycache__", "mod.cpython-312.pyc"), "pyc\n");
   fs.writeFileSync(path.resolve(process.cwd(), ".DS_Store"), "ds\n");
+  fs.mkdirSync(path.resolve(process.cwd(), ".swift-tmp", "TemporaryDirectory.3Utwle"), { recursive: true });
+  fs.writeFileSync(path.resolve(process.cwd(), ".swift-tmp", "TemporaryDirectory.3Utwle", ".keep-directory"), "");
+  fs.mkdirSync(path.resolve(process.cwd(), ".npm-cache-w1"), { recursive: true });
+  fs.writeFileSync(path.resolve(process.cwd(), ".npm-cache-w1", "index.json"), "{}\n");
+  fs.mkdirSync(path.resolve(process.cwd(), "web", ".npm-cache"), { recursive: true });
+  fs.writeFileSync(path.resolve(process.cwd(), "web", ".npm-cache", "pkg.tgz"), "cache\n");
+  fs.mkdirSync(path.resolve(process.cwd(), ".dd", "Logs"), { recursive: true });
+  fs.writeFileSync(path.resolve(process.cwd(), ".dd", "Logs", "build.log"), "xcode\n");
 }
 process.stdout.write(
   `${JSON.stringify({

@@ -8,8 +8,18 @@ import { ensureRuntimeConfig, loadFleetConfig } from "../dist/config.js";
 import { dispatchManifest } from "../dist/dispatch.js";
 import { initFleet, readInstallState, writeInstallState } from "../dist/init.js";
 import { isBundledAppCopy, isPrimarySourceCheckout, packageRoot } from "../dist/paths.js";
+import { readTaskLogs } from "../dist/runs.js";
 import { planCliInvocation, PROMPT_ARGV_SAFE_BYTES, runCliWorker, shouldOverflowPrompt } from "../dist/runner/cli.js";
 import { resolveRepoPathForSync, syncFleet, unusableRepoWarning } from "../dist/sync.js";
+import {
+  BoundedCapture,
+  clip,
+  DEFAULT_CAPTURE_CHARS,
+  readTextBounded,
+  runCommand,
+} from "../dist/util.js";
+import { DIFF_CAPTURE_CHARS } from "../dist/util.js";
+import { diffPatch } from "../dist/worktree.js";
 import { assertWriteAllowed, isIgnoredWriteScopePath, validateWriteScope } from "../dist/writescope.js";
 import { initGitRepo, repoRoot, tempDir, writeLocalFleet } from "./helpers.mjs";
 
@@ -404,8 +414,17 @@ test("writeScope ignores dependency and tool caches while still rejecting source
   assert.equal(isIgnoredWriteScopePath(".cache/eslint/x"), true);
   assert.equal(isIgnoredWriteScopePath("src/mod.pyc"), true);
   assert.equal(isIgnoredWriteScopePath(".DS_Store"), true);
+  assert.equal(isIgnoredWriteScopePath(".swift-tmp/TemporaryDirectory.3Utwle/.keep-directory"), true);
+  assert.equal(isIgnoredWriteScopePath("Sources/.swift-tmp/TemporaryDirectory.xx/.keep-directory"), true);
+  assert.equal(isIgnoredWriteScopePath(".npm-cache-w1/index.json"), true);
+  assert.equal(isIgnoredWriteScopePath("web/.npm-cache/pkg.tgz"), true);
+  assert.equal(isIgnoredWriteScopePath(".npm-cache-foo/blob"), true);
+  assert.equal(isIgnoredWriteScopePath(".dd/Logs/build.log"), true);
+  assert.equal(isIgnoredWriteScopePath("ios/.dd/Build/Intermediates.noindex/x"), true);
   assert.equal(isIgnoredWriteScopePath("src/cache.ts"), false);
   assert.equal(isIgnoredWriteScopePath("src/secret.ts"), false);
+  assert.equal(isIgnoredWriteScopePath(".github/workflows/ci.yml"), false);
+  assert.equal(isIgnoredWriteScopePath("src/other.ts"), false);
 
   const report = validateWriteScope(
     [
@@ -414,6 +433,10 @@ test("writeScope ignores dependency and tool caches while still rejecting source
       { path: "__pycache__/mod.cpython-312.pyc", status: "??" },
       { path: "node_modules/.bin/tsc", status: "??" },
       { path: ".DS_Store", status: "??" },
+      { path: ".swift-tmp/TemporaryDirectory.3Utwle/.keep-directory", status: "??" },
+      { path: ".npm-cache-w1/index.json", status: "??" },
+      { path: "web/.npm-cache/pkg.tgz", status: "??" },
+      { path: ".dd/Logs/build.log", status: "??" },
     ],
     ["src/auth/**"],
   );
@@ -433,6 +456,12 @@ test("writeScope ignores dependency and tool caches while still rejecting source
 
   const allowed = assertWriteAllowed("/tmp/work/.pnpm-store/x", "/tmp/work", ["src/**"]);
   assert.equal(allowed.ok, true);
+  assert.equal(assertWriteAllowed("/tmp/work/.swift-tmp/TemporaryDirectory.3Utwle/.keep-directory", "/tmp/work", ["src/**"]).ok, true);
+  assert.equal(assertWriteAllowed("/tmp/work/.npm-cache-w1/index.json", "/tmp/work", ["src/**"]).ok, true);
+  assert.equal(assertWriteAllowed("/tmp/work/web/.npm-cache/pkg.tgz", "/tmp/work", ["src/**"]).ok, true);
+  assert.equal(assertWriteAllowed("/tmp/work/.dd/Logs/build.log", "/tmp/work", ["src/**"]).ok, true);
+  assert.equal(assertWriteAllowed("/tmp/work/.github/workflows/ci.yml", "/tmp/work", ["src/**"]).ok, false);
+  assert.equal(assertWriteAllowed("/tmp/work/src/other.ts", "/tmp/work", ["src/auth/**"]).ok, false);
 });
 
 test("dispatch succeeds when workers leave pnpm and pycache artifacts in the worktree", async () => {
@@ -475,4 +504,132 @@ test("dispatch succeeds when workers leave pnpm and pycache artifacts in the wor
   assert.equal(run.status, "succeeded", JSON.stringify(run, null, 2));
   assert.equal(run.tasks[0].status, "succeeded");
   await cleanupRuns({ runId: run.id, home });
+});
+
+test("huge stdout/stderr streams stay bounded and still classify a tail 402 quota error", async () => {
+  const capture = new BoundedCapture(4096);
+  for (let i = 0; i < 200; i += 1) capture.append("n".repeat(1024));
+  capture.append("\nHTTP 402 balance exhausted: usage limit / quota\n");
+  const bounded = capture.toString();
+  assert.equal(capture.truncated, true);
+  assert.equal(bounded.length < 5000, true);
+  assert.match(bounded, /truncated/);
+  assert.match(bounded, /HTTP 402 balance exhausted/);
+  assert.equal(isQuotaError(bounded), true);
+
+  const clipped = clip(`${"a".repeat(20_000)}HTTP 402 quota exhausted`, 800);
+  assert.equal(clipped.length < 900, true);
+  assert.match(clipped, /HTTP 402 quota exhausted/);
+
+  const noisy = await runCommand(process.execPath, [path.join(repoRoot, "fixtures", "mock-noisy-worker.mjs")], {
+    timeoutMs: 20000,
+    env: {
+      ...process.env,
+      MOCK_NOISE_BYTES: String(DEFAULT_CAPTURE_CHARS + 250_000),
+      MOCK_TAIL_ERROR: "HTTP 402 balance exhausted: usage limit / quota",
+      MOCK_EXIT_CODE: "1",
+    },
+  });
+  assert.equal(noisy.exitCode, 1);
+  assert.equal(noisy.stdout.length < DEFAULT_CAPTURE_CHARS + 200, true);
+  assert.equal(noisy.stderr.length < DEFAULT_CAPTURE_CHARS + 200, true);
+  assert.match(noisy.stdout, /TAIL_MARKER_END/);
+  assert.match(noisy.stderr, /HTTP 402 balance exhausted/);
+  assert.equal(isQuotaError(`${noisy.stderr}\n${noisy.stdout}`), true);
+
+  const cwd = initGitRepo(tempDir("fleet-noisy-"));
+  const logDir = tempDir("fleet-noisy-log-");
+  const cli = await runCliWorker({
+    worker: {
+      id: "noisy-cli",
+      name: "Noisy CLI",
+      enabled: true,
+      kind: "cli-json",
+      tier: "main",
+      costTier: "medium",
+      command: process.execPath,
+      args: [path.join(repoRoot, "fixtures", "mock-noisy-worker.mjs")],
+      promptMode: "flag",
+      promptFlag: "-p",
+      concurrency: 1,
+      capabilities: [],
+      env: {
+        MOCK_NOISE_BYTES: String(DEFAULT_CAPTURE_CHARS + 250_000),
+        MOCK_TAIL_ERROR: "HTTP 402 balance exhausted: usage limit / quota",
+        MOCK_EXIT_CODE: "1",
+      },
+    },
+    cwd,
+    prompt: "noop",
+    timeoutMs: 20000,
+    logDir,
+  });
+  assert.equal(cli.ok, false);
+  assert.equal((cli.output || "").length < DEFAULT_CAPTURE_CHARS + 200, true);
+  assert.match(cli.error ?? "", /HTTP 402 balance exhausted/);
+  const diskStdout = fs.readFileSync(path.join(logDir, "stdout.log"), "utf8");
+  assert.equal(diskStdout.length > DEFAULT_CAPTURE_CHARS, true);
+  assert.match(diskStdout, /TAIL_MARKER_END/);
+
+  const home = tempDir("fleet-home-");
+  const repo = initGitRepo(tempDir("fleet-repo-"));
+  process.env.ACP_FLEET_HOME = home;
+  ensureRuntimeConfig({ home });
+  writeLocalFleet(home, {
+    "noisy-cli": {
+      id: "noisy-cli",
+      name: "Noisy CLI",
+      enabled: true,
+      kind: "cli-json",
+      command: process.execPath,
+      args: [path.join(repoRoot, "fixtures", "mock-noisy-worker.mjs")],
+      promptMode: "flag",
+      promptFlag: "-p",
+      concurrency: 1,
+      env: {
+        MOCK_NOISE_BYTES: String(DEFAULT_CAPTURE_CHARS + 250_000),
+        MOCK_TAIL_ERROR: "HTTP 402 balance exhausted: usage limit / quota",
+        MOCK_EXIT_CODE: "1",
+      },
+    },
+    ...disableDefaults(),
+  });
+  const run = await dispatchManifest(
+    {
+      repo,
+      baseBranch: "main",
+      tasks: [
+        {
+          id: "noisy-quota",
+          worker: "noisy-cli",
+          prompt: "WRITE_FILE:src/noisy.txt",
+          writeScope: ["src/**"],
+          maxRevisions: 0,
+        },
+      ],
+    },
+    { home },
+  );
+  assert.equal(run.tasks[0].attempts?.length >= 1, true, JSON.stringify(run, null, 2));
+  assert.match(String(run.tasks[0].error ?? ""), /402|quota/i);
+  assert.doesNotMatch(String(run.tasks[0].error ?? ""), /Invalid string length|0x1fffffe8/);
+  const logs = readTaskLogs(run.id, "noisy-quota", home);
+  assert.equal((logs["stdout.log"] || "").length <= DEFAULT_CAPTURE_CHARS + 200, true);
+  await cleanupRuns({ runId: run.id, home });
+});
+
+test("large untracked diffs and log files are read without RangeError", async () => {
+  const repo = initGitRepo(tempDir("fleet-diff-"));
+  const huge = path.join(repo, "blob.bin");
+  fs.writeFileSync(huge, `${"Z".repeat(DIFF_CAPTURE_CHARS + 100_000)}\nTAIL_DIFF_MARKER\n`);
+  const diff = await diffPatch(repo, "main");
+  assert.equal(diff.length < DIFF_CAPTURE_CHARS + 200, true);
+  assert.match(diff, /TAIL_DIFF_MARKER/);
+  assert.match(diff, /truncated/);
+
+  const logFile = path.join(tempDir("fleet-log-"), "stdout.log");
+  fs.writeFileSync(logFile, `${"L".repeat(DEFAULT_CAPTURE_CHARS + 50_000)}\nTAIL_LOG_MARKER\n`);
+  const boundedLog = readTextBounded(logFile);
+  assert.equal(boundedLog.length < DEFAULT_CAPTURE_CHARS + 200, true);
+  assert.match(boundedLog, /TAIL_LOG_MARKER/);
 });
