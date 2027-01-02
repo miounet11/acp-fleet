@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 import type { NodeAdapter, NodeTaskInput, NodeTaskOutput, WorkerConfig } from "../types.js";
-import { appendLog, safeJsonParse } from "../util.js";
+import { appendLog, BoundedCapture, readStreamBounded, safeJsonParse } from "../util.js";
 import { buildNodePrompt } from "./prompt.js";
 
 async function callHttpMcp(worker: WorkerConfig, input: NodeTaskInput): Promise<NodeTaskOutput> {
@@ -29,8 +29,10 @@ async function callHttpMcp(worker: WorkerConfig, input: NodeTaskInput): Promise<
       }),
       signal: controller.signal,
     });
-    const text = await response.text();
-    appendLog(path.join(input.logDir, "mcp-http.json"), `${text}\n`);
+    const text = await readStreamBounded(response.body, {
+      onChunk: (chunk) => appendLog(path.join(input.logDir, "mcp-http.json"), chunk),
+    });
+    appendLog(path.join(input.logDir, "mcp-http.json"), "\n");
     const parsed = safeJsonParse<Record<string, unknown>>(text) ?? {};
     const continuationId =
       typeof parsed.continuationId === "string" ? parsed.continuationId : input.continuationId;
@@ -87,19 +89,20 @@ async function callStdioMcp(worker: WorkerConfig, input: NodeTaskInput): Promise
       env: { ...process.env, ...(worker.env ?? {}) },
       stdio: ["pipe", "pipe", "pipe"],
     });
-    let stdout = "";
-    let stderr = "";
+    const stdoutCapture = new BoundedCapture();
+    const stderrCapture = new BoundedCapture();
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill("SIGTERM");
     }, input.timeoutMs);
     child.stdout.on("data", (chunk) => {
-      stdout += String(chunk);
+      stdoutCapture.append(chunk);
+      appendLog(path.join(input.logDir, "mcp-stdio.log"), chunk);
     });
     child.stderr.on("data", (chunk) => {
-      stderr += String(chunk);
-      appendLog(path.join(input.logDir, "stderr.log"), String(chunk));
+      stderrCapture.append(chunk);
+      appendLog(path.join(input.logDir, "stderr.log"), chunk);
     });
     const send = (message: unknown) => {
       child.stdin.write(`${JSON.stringify(message)}\n`);
@@ -108,7 +111,7 @@ async function callStdioMcp(worker: WorkerConfig, input: NodeTaskInput): Promise
       clearTimeout(timer);
       resolve({
         status: "failed",
-        summary: stdout,
+        summary: stdoutCapture.toString(),
         error: error.message,
         timedOut,
         ok: false,
@@ -117,7 +120,8 @@ async function callStdioMcp(worker: WorkerConfig, input: NodeTaskInput): Promise
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      appendLog(path.join(input.logDir, "mcp-stdio.log"), stdout);
+      const stdout = stdoutCapture.toString();
+      const stderr = stderrCapture.toString();
       const parsed = safeJsonParse<Record<string, unknown>>(stdout.trim());
       const continuationId =
         (parsed && typeof parsed.continuationId === "string" && parsed.continuationId) || input.continuationId;

@@ -132,9 +132,16 @@ function writeMessage(message: unknown): void {
 
 export async function startMcpServer(): Promise<void> {
   process.stderr.write(`ACP Fleet MCP server ready\n${mcpConfigSnippet()}\n`);
+  const MAX_MCP_BUFFER_BYTES = 16 * 1024 * 1024;
   let buffer = Buffer.alloc(0);
   process.stdin.on("data", (chunk) => {
-    buffer = Buffer.concat([buffer, chunk as Buffer]);
+    const next = Buffer.concat([buffer, chunk as Buffer]);
+    if (next.length > MAX_MCP_BUFFER_BYTES) {
+      process.stderr.write(`ACP Fleet MCP dropped oversized stdin buffer (${next.length} bytes)\n`);
+      buffer = Buffer.alloc(0);
+      return;
+    }
+    buffer = next;
     void drain();
   });
 
@@ -159,6 +166,10 @@ export async function startMcpServer(): Promise<void> {
       }
       const length = Number(match[1]);
       const start = headerEnd + 4;
+      if (!Number.isFinite(length) || length < 0 || length > MAX_MCP_BUFFER_BYTES) {
+        buffer = buffer.slice(headerEnd + 4);
+        continue;
+      }
       if (buffer.length < start + length) return;
       const body = buffer.slice(start, start + length).toString("utf8");
       buffer = buffer.slice(start + length);

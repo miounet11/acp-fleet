@@ -23,6 +23,7 @@ import { listRuns, loadRun, readTaskLogs, summarizeRuns } from "../runs.js";
 import { skillStatus } from "../skill.js";
 import type { WorkerConfig } from "../types.js";
 import { clearUiRuntime, writeUiRuntime } from "../ui-runtime.js";
+import { readStreamBounded } from "../util.js";
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -44,10 +45,7 @@ function send(res: http.ServerResponse, status: number, body: unknown, headers: 
 }
 
 async function readBody(req: http.IncomingMessage): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk as Buffer);
-  if (chunks.length === 0) return {};
-  const text = Buffer.concat(chunks).toString("utf8");
+  const text = await readStreamBounded(req, { maxChars: 8 * 1024 * 1024 });
   if (!text.trim()) return {};
   return JSON.parse(text);
 }

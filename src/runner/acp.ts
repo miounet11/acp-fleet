@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { resolveWorkerCommand } from "../binaries.js";
 import type { JsonRpcMessage, WorkerConfig } from "../types.js";
-import { appendLog } from "../util.js";
+import { appendLog, BoundedCapture, chunkToUtf8Slices, MAX_LINE_BUFFER_CHARS, readTextBounded } from "../util.js";
 import { assertWriteAllowed } from "../writescope.js";
 
 export interface AcpRunOptions {
@@ -36,10 +36,11 @@ export async function runAcpWorker(options: AcpRunOptions): Promise<AcpRunResult
   const args = options.worker.args ?? [];
   const stdoutLog = path.join(options.logDir, "acp.jsonl");
   const stderrLog = path.join(options.logDir, "stderr.log");
-  const transcript: string[] = [];
+  const transcript = new BoundedCapture();
   let nextId = 1;
   const pending = new Map<string | number, Pending>();
   let buffer = "";
+  let droppingOversizedLine = false;
   let child: ChildProcess | null = null;
   let timedOut = false;
   let closed = false;
@@ -107,7 +108,7 @@ export async function runAcpWorker(options: AcpRunOptions): Promise<AcpRunResult
           respondError(message.id, "read path escapes worktree");
           return;
         }
-        const content = fs.existsSync(target) ? fs.readFileSync(target, "utf8") : "";
+        const content = fs.existsSync(target) ? readTextBounded(target) : "";
         respond(message.id, { content });
         return;
       }
@@ -144,8 +145,8 @@ export async function runAcpWorker(options: AcpRunOptions): Promise<AcpRunResult
       const params = (message.params ?? {}) as Record<string, unknown>;
       const update = (params.update ?? {}) as Record<string, unknown>;
       const content = update.content as Record<string, unknown> | undefined;
-      if (typeof content?.text === "string") transcript.push(content.text);
-      if (typeof update.text === "string") transcript.push(String(update.text));
+      if (typeof content?.text === "string") transcript.append(content.text);
+      if (typeof update.text === "string") transcript.append(String(update.text));
       return;
     }
     if (message.method && message.id !== undefined && message.id !== null) {
@@ -169,9 +170,22 @@ export async function runAcpWorker(options: AcpRunOptions): Promise<AcpRunResult
   });
 
   const pid = child.pid;
-  child.stderr?.on("data", (chunk) => appendLog(stderrLog, String(chunk)));
-  child.stdout?.on("data", (chunk) => {
-    buffer += String(chunk);
+  child.stderr?.on("data", (chunk) => appendLog(stderrLog, chunk));
+  const ingestStdoutText = (text: string) => {
+    if (droppingOversizedLine) {
+      const newline = text.indexOf("\n");
+      if (newline < 0) return;
+      droppingOversizedLine = false;
+      buffer = text.slice(newline + 1);
+    } else {
+      buffer += text;
+    }
+    if (buffer.length > MAX_LINE_BUFFER_CHARS && !buffer.includes("\n")) {
+      appendLog(stderrLog, `ACP stdout line exceeded ${MAX_LINE_BUFFER_CHARS} chars; dropping until newline\n`);
+      droppingOversizedLine = true;
+      buffer = "";
+      return;
+    }
     let index = buffer.indexOf("\n");
     while (index >= 0) {
       const line = buffer.slice(0, index);
@@ -179,12 +193,20 @@ export async function runAcpWorker(options: AcpRunOptions): Promise<AcpRunResult
       onLine(line);
       index = buffer.indexOf("\n");
     }
+    if (buffer.length > MAX_LINE_BUFFER_CHARS) {
+      appendLog(stderrLog, `ACP stdout line exceeded ${MAX_LINE_BUFFER_CHARS} chars; dropping until newline\n`);
+      droppingOversizedLine = true;
+      buffer = "";
+    }
+  };
+  child.stdout?.on("data", (chunk) => {
+    for (const slice of chunkToUtf8Slices(chunk)) ingestStdoutText(slice);
   });
 
   const exitPromise = new Promise<number | null>((resolve) => {
     child?.on("close", (code) => {
       closed = true;
-      if (buffer.trim()) onLine(buffer);
+      if (!droppingOversizedLine && buffer.trim()) onLine(buffer);
       for (const waiter of pending.values()) {
         clearTimeout(waiter.timer);
         waiter.reject(new Error("ACP process exited"));
@@ -271,7 +293,7 @@ export async function runAcpWorker(options: AcpRunOptions): Promise<AcpRunResult
 
     return {
       ok: !timedOut,
-      output: transcript.join(""),
+      output: transcript.toString(),
       stopReason: typeof promptResult.stopReason === "string" ? promptResult.stopReason : undefined,
       pid,
       timedOut,
@@ -283,7 +305,7 @@ export async function runAcpWorker(options: AcpRunOptions): Promise<AcpRunResult
     if (!closed) killChild("SIGKILL");
     return {
       ok: false,
-      output: transcript.join(""),
+      output: transcript.toString(),
       error: timedOut ? "ACP worker timed out" : error instanceof Error ? error.message : String(error),
       pid,
       timedOut,

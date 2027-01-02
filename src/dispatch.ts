@@ -427,6 +427,7 @@ async function executeTask(
 
   let worktreePath = existing?.worktreePath || run.tasks.find((item) => item.id === task.id)?.worktreePath || "";
   let branch = existing?.branch || run.tasks.find((item) => item.id === task.id)?.branch || "";
+  const attempts: AttemptRecord[] = [...(existing?.attempts ?? [])];
   try {
     const created = await ensureWorktree({
       repo: run.repo,
@@ -456,7 +457,6 @@ async function executeTask(
           })
         : undefined);
     let usedFallback = worker.id === (task.fallbackWorkerId ?? worker.fallbackWorkerId);
-    const attempts: AttemptRecord[] = [...(existing?.attempts ?? [])];
     const fallbackWorkerId = task.fallbackWorkerId ?? worker.fallbackWorkerId ?? existing?.fallbackWorkerId;
 
     while (true) {
@@ -482,7 +482,7 @@ async function executeTask(
       const workerResult = await adapter.execute(worker, input);
       updateTask(run, task.id, { pid: process.pid }, home);
       updateTaskState(state, task.id, { pid: process.pid }, home);
-      writeText(path.join(logDir, "output.txt"), workerResult.summary || "");
+      writeText(path.join(logDir, "output.txt"), clip(workerResult.summary || "", 16_000));
       if (workerResult.continuationId) continuationId = workerResult.continuationId;
 
       const changed = await listChangedFiles(worktreePath, run.baseBranch);
@@ -669,18 +669,33 @@ async function executeTask(
     }
   } catch (error) {
     const finishedAt = nowIso();
+    const message = error instanceof Error ? error.message : String(error);
+    if (attempts.length === (existing?.attempts ?? []).length) {
+      attempts.push({
+        timestamp: finishedAt,
+        workerId: worker.id,
+        status: "failed",
+        error: message,
+      });
+    }
     updateTask(
       run,
       task.id,
       {
         status: "failed",
-        error: error instanceof Error ? error.message : String(error),
+        error: message,
         finishedAt,
         worktreePath,
         branch,
+        attempts,
       },
       home,
     );
+    try {
+      updateTaskState(state, task.id, { status: "failed", attempts }, home);
+    } catch {
+      // state.json may be unavailable if the run directory was removed
+    }
     return run.tasks.find((item) => item.id === task.id) as TaskRecord;
   }
 }

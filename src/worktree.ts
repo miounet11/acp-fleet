@@ -2,7 +2,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { worktreeRoot } from "./paths.js";
 import type { ChangedFile } from "./types.js";
-import { ensureDir, runCommand, toPosix } from "./util.js";
+import {
+  BoundedCapture,
+  DIFF_CAPTURE_CHARS,
+  ensureDir,
+  GIT_LIST_CAPTURE_CHARS,
+  readTextBounded,
+  runCommand,
+  toPosix,
+} from "./util.js";
 
 export async function git(repo: string, args: string[], timeoutMs = 30000) {
   const result = await runCommand("git", ["-C", repo, ...args], { timeoutMs });
@@ -81,7 +89,7 @@ export async function listChangedFiles(worktreePath: string, baseBranch: string)
   const committed = await runCommand(
     "git",
     ["-C", worktreePath, "diff", "--name-status", `${baseBranch}...HEAD`],
-    { timeoutMs: 30000 },
+    { timeoutMs: 30000, maxCaptureChars: GIT_LIST_CAPTURE_CHARS },
   );
   if (committed.exitCode === 0) {
     for (const line of committed.stdout.split("\n")) {
@@ -91,6 +99,7 @@ export async function listChangedFiles(worktreePath: string, baseBranch: string)
   }
   const porcelain = await runCommand("git", ["-C", worktreePath, "status", "--porcelain", "-uall"], {
     timeoutMs: 30000,
+    maxCaptureChars: GIT_LIST_CAPTURE_CHARS,
   });
   if (porcelain.exitCode !== 0) {
     throw new Error(`git status failed: ${porcelain.stderr}`);
@@ -105,21 +114,30 @@ export async function listChangedFiles(worktreePath: string, baseBranch: string)
 export async function diffPatch(worktreePath: string, baseBranch: string): Promise<string> {
   const committed = await runCommand("git", ["-C", worktreePath, "diff", `${baseBranch}...HEAD`], {
     timeoutMs: 30000,
+    maxCaptureChars: DIFF_CAPTURE_CHARS,
   });
-  const dirty = await runCommand("git", ["-C", worktreePath, "diff", "HEAD"], { timeoutMs: 30000 });
+  const dirty = await runCommand("git", ["-C", worktreePath, "diff", "HEAD"], {
+    timeoutMs: 30000,
+    maxCaptureChars: DIFF_CAPTURE_CHARS,
+  });
   const untracked = await runCommand(
     "git",
     ["-C", worktreePath, "ls-files", "--others", "--exclude-standard"],
-    { timeoutMs: 30000 },
+    { timeoutMs: 30000, maxCaptureChars: GIT_LIST_CAPTURE_CHARS },
   );
-  const chunks = [committed.stdout, dirty.stdout];
+  const capture = new BoundedCapture(DIFF_CAPTURE_CHARS);
+  if (committed.stdout) capture.append(committed.stdout);
+  if (dirty.stdout) {
+    if (committed.stdout) capture.append("\n");
+    capture.append(dirty.stdout);
+  }
   for (const file of untracked.stdout.split("\n").map((item) => item.trim()).filter(Boolean)) {
     const abs = path.join(worktreePath, file);
     if (!fs.existsSync(abs) || fs.statSync(abs).isDirectory()) continue;
-    const content = fs.readFileSync(abs, "utf8");
-    chunks.push(`diff --git a/${file} b/${file}\nnew file\n--- /dev/null\n+++ b/${file}\n${content}`);
+    const content = readTextBounded(abs, DIFF_CAPTURE_CHARS);
+    capture.append(`\ndiff --git a/${file} b/${file}\nnew file\n--- /dev/null\n+++ b/${file}\n${content}`);
   }
-  return chunks.filter(Boolean).join("\n");
+  return capture.toString();
 }
 
 function parseNameStatus(line: string): ChangedFile | null {

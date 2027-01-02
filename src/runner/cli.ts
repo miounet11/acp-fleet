@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { resolveWorkerCommand } from "../binaries.js";
 import type { WorkerConfig } from "../types.js";
-import { appendLog, ensureDir, safeJsonParse } from "../util.js";
+import { appendLog, BoundedCapture, ensureDir, safeJsonParse } from "../util.js";
 
 export const PROMPT_ARGV_SAFE_BYTES = 32 * 1024;
 
@@ -127,8 +127,8 @@ export async function runCliWorker(options: CliRunOptions): Promise<CliRunResult
       env: { ...process.env, ...(options.worker.env ?? {}) },
       stdio: ["pipe", "pipe", "pipe"],
     });
-    let stdout = "";
-    let stderr = "";
+    const stdoutCapture = new BoundedCapture();
+    const stderrCapture = new BoundedCapture();
     let timedOut = false;
     let settled = false;
     const finish = (result: CliRunResult) => {
@@ -143,20 +143,18 @@ export async function runCliWorker(options: CliRunOptions): Promise<CliRunResult
       setTimeout(() => child.kill("SIGKILL"), 1500).unref();
     }, options.timeoutMs);
     child.stdout.on("data", (chunk) => {
-      const text = String(chunk);
-      stdout += text;
-      appendLog(stdoutLog, text);
+      stdoutCapture.append(chunk);
+      appendLog(stdoutLog, chunk);
     });
     child.stderr.on("data", (chunk) => {
-      const text = String(chunk);
-      stderr += text;
-      appendLog(stderrLog, text);
+      stderrCapture.append(chunk);
+      appendLog(stderrLog, chunk);
     });
     child.on("error", (error) => {
       clearTimeout(timer);
       finish({
         ok: false,
-        output: stdout,
+        output: stdoutCapture.toString(),
         error: error.message,
         pid: child.pid,
         timedOut,
@@ -165,6 +163,8 @@ export async function runCliWorker(options: CliRunOptions): Promise<CliRunResult
     });
     child.on("close", (code) => {
       clearTimeout(timer);
+      const stdout = stdoutCapture.toString();
+      const stderr = stderrCapture.toString();
       const parsed = safeJsonParse<Record<string, unknown>>(stdout.trim());
       const output =
         (parsed && typeof parsed.text === "string" && parsed.text) ||

@@ -16,9 +16,19 @@ const IGNORED_DIR_NAMES = new Set([
   ".turbo",
   ".vite",
   ".cache",
+  ".swift-tmp",
+  ".dd",
 ]);
 
 const IGNORED_FILE_NAMES = new Set([".ds_store"]);
+
+export function isIgnoredWriteScopeDirName(name: string): boolean {
+  if (!name) return false;
+  if (IGNORED_DIR_NAMES.has(name)) return true;
+  const lower = name.toLowerCase();
+  if (IGNORED_DIR_NAMES.has(lower)) return true;
+  return lower === ".npm-cache" || lower.startsWith(".npm-cache");
+}
 
 export function normalizeRepoPath(filePath: string, repoRoot?: string): string {
   let value = filePath.trim();
@@ -37,7 +47,7 @@ export function isIgnoredWriteScopePath(filePath: string, repoRoot?: string): bo
   const normalized = normalizeRepoPath(filePath, repoRoot);
   if (!normalized) return false;
   const parts = normalized.split("/").filter(Boolean);
-  if (parts.some((part) => IGNORED_DIR_NAMES.has(part))) return true;
+  if (parts.some((part) => isIgnoredWriteScopeDirName(part))) return true;
   const base = parts[parts.length - 1] ?? "";
   if (IGNORED_FILE_NAMES.has(base.toLowerCase())) return true;
   if (base.endsWith(".pyc") || base.endsWith(".pyo")) return true;
